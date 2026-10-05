@@ -1030,7 +1030,7 @@ script:
             id(estop_locked) = true;
             id(stop_all_motors).execute();
             id(alarm_observatory).publish_state("E-STOP ACTIVE");
-            id(status_observatory).publish_state("STOPPED");
+            id(set_roof_state).execute(RS_STOPPED);
           } else if (id(cfg_wall_open).current_option() == idx) {
             ESP_LOGI("input", "Wall button OPEN triggered by %s", idx.c_str());
             id(sequence_open_roof).execute();

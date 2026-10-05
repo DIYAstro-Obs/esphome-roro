@@ -35,25 +35,19 @@ button:
                 id(alarm_observatory).publish_state("E-STOP ACTIVE: release the E-STOP first");
           else:
             - lambda: 'id(estop_locked) = false;'
-            - text_sensor.template.publish:
-                id: status_observatory
-                state: "STOPPED"
+            - lambda: 'id(set_roof_state).execute(RS_STOPPED);'
 
   - platform: template
     name: "Override: Mark Roof as OPEN"
     icon: "mdi:arrow-up-circle"
     on_press:
-      - text_sensor.template.publish:
-          id: status_observatory
-          state: "OPEN"
+      - lambda: 'id(set_roof_state).execute(RS_OPEN);'
 
   - platform: template
     name: "Override: Mark Roof as CLOSED"
     icon: "mdi:arrow-down-circle"
     on_press:
-      - text_sensor.template.publish:
-          id: status_observatory
-          state: "CLOSED"
+      - lambda: 'id(set_roof_state).execute(RS_CLOSED);'
 
 # --- 2. GLOBALS ---
 globals:
@@ -99,15 +93,33 @@ globals:
     type: int
     initial_value: "0"
 
-  # Status before a sequence enters "Pre-Check..."; written back when the sequence aborts
-  # (unsafe condition, mount not parked, missing limit/travel time), so the status never
-  # stays on "Pre-Check..." and the auto-close watchdog keeps seeing the real roof state.
-  - id: status_before_check
-    type: std::string
-    initial_value: '""'
+  # The roof state (enum RoofState, roro_state.h). The text sensor "Observatory Status" is a view of
+  # it: only set_roof_state writes the state, and it publishes the text from it.
+  - id: roof_state
+    type: int
+    initial_value: "RS_UNKNOWN"
+
+  # State before a sequence enters RS_PRECHECK; written back when the sequence aborts (unsafe
+  # condition, mount not parked, missing limit/travel time), so the state never stays on
+  # PRECHECK and the auto-close watchdog keeps seeing the real roof state.
+  - id: state_before_check
+    type: int
+    initial_value: "RS_UNKNOWN"
 
 # --- 3. SCRIPTS ---
 script:
+
+  # -------------------------------------------------------
+  # SET ROOF STATE: the only way to change the state; publishes the status text from it
+  # -------------------------------------------------------
+  - id: set_roof_state
+    mode: queued
+    parameters:
+      state: int
+    then:
+      - lambda: |-
+          id(roof_state) = state;
+          id(status_observatory).publish_state(roro_state_text(state));
 
   # -------------------------------------------------------
   # REUSABLE: Evaluate Combined Limit State (Half 1 Open)
@@ -203,9 +215,8 @@ script:
       - lambda: |-
           id(roof_moving) = false;
           id(last_stop_ms) = millis();
-          std::string st = id(status_observatory).state;
-          if (st != "OPEN" && st != "CLOSED" && st != "E-STOP ACTIVE") {
-            id(status_observatory).publish_state("STOPPED");
+          if (id(roof_state) != RS_OPEN && id(roof_state) != RS_CLOSED) {
+            id(set_roof_state).execute(RS_STOPPED);
           }
       - cover.template.publish:
           id: cover_observatory_roof
@@ -348,7 +359,7 @@ script:
             id(sequence_open_roof).stop();
             return;
           }
-          if (id(status_observatory).state == "OPEN") {
+          if (id(roof_state) == RS_OPEN) {
             id(sequence_open_roof).stop();
             return;
           }
@@ -359,10 +370,8 @@ script:
       # cfg_unsafe_N = "none" -> unsafe_input_N always false -> passes.
       # Rain, wind, etc. are handled via unsafe inputs — not hardcoded.
       # ====================================================
-      - lambda: 'id(status_before_check) = id(status_observatory).state;'
-      - text_sensor.template.publish:
-          id: status_observatory
-          state: "Pre-Check..."
+      - lambda: 'id(state_before_check) = id(roof_state);'
+      - lambda: 'id(set_roof_state).execute(RS_PRECHECK);'
       - lambda: |-
           std::string action = id(cfg_unsafe_action).current_option();
           if (action == "prevent_open" || action == "prevent_and_close") {
@@ -370,7 +379,7 @@ script:
                            || id(unsafe_input_3).state || id(unsafe_input_4).state;
             if (any_unsafe) {
               id(alarm_observatory).publish_state("ERROR: Unsafe Condition!");
-              id(status_observatory).publish_state(id(status_before_check));
+              id(set_roof_state).execute(id(state_before_check));
               id(sequence_open_roof).stop();
             }
           }
@@ -386,7 +395,7 @@ script:
           bool has_travel_h1 = (id(cfg_travel_time_open_h1).state > 0);
           if (!has_limit_h1 && !has_travel_h1) {
             id(alarm_observatory).publish_state("ERROR: No Limit + No Travel Time!");
-            id(status_observatory).publish_state(id(status_before_check));
+            id(set_roof_state).execute(id(state_before_check));
             id(sequence_open_roof).stop();
             return;
           }
@@ -396,7 +405,7 @@ script:
             bool has_travel_h2 = (id(cfg_travel_time_open_h2).state > 0);
             if (!has_limit_h2 && !has_travel_h2) {
               id(alarm_observatory).publish_state("ERROR: No Limit H2 + No Travel Time!");
-              id(status_observatory).publish_state(id(status_before_check));
+              id(set_roof_state).execute(id(state_before_check));
               id(sequence_open_roof).stop();
             }
           }
@@ -407,9 +416,7 @@ script:
       #           cfg_siren="none" -> routes to nothing.
       #           cfg_warning_delay=0 -> instant pass-through.
       # ====================================================
-      - text_sensor.template.publish:
-          id: status_observatory
-          state: "Warning..."
+      - lambda: 'id(set_roof_state).execute(RS_WARNING);'
       - script.execute: sequence_warning_siren
       - wait_until:
           condition:
@@ -426,9 +433,7 @@ script:
       # STEP 5: START MOTORS
       # All mode handling inside start_motors_open.
       # ====================================================
-      - text_sensor.template.publish:
-          id: status_observatory
-          state: "Opening..."
+      - lambda: 'id(set_roof_state).execute(RS_OPENING);'
       - cover.template.publish:
           id: cover_observatory_roof
           state: OPEN
@@ -511,13 +516,13 @@ script:
             if (mode != "single") ok = ok && id(combined_limit_open_2);
           }
           if (ok) {
-            id(status_observatory).publish_state("OPEN");
+            id(set_roof_state).execute(RS_OPEN);
             id(cover_observatory_roof).position = 1.0f;
             id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
             id(cover_observatory_roof).publish_state();
           } else {
             id(alarm_observatory).publish_state("ERROR: Limit Not Reached!");
-            id(status_observatory).publish_state("STOPPED");
+            id(set_roof_state).execute(RS_STOPPED);
             id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
             id(cover_observatory_roof).publish_state();
           }
@@ -564,7 +569,7 @@ script:
             id(sequence_close_roof).stop();
             return;
           }
-          if (id(status_observatory).state == "CLOSED") {
+          if (id(roof_state) == RS_CLOSED) {
             id(sequence_close_roof).stop();
             return;
           }
@@ -576,10 +581,8 @@ script:
       # An automatic close (unsafe condition, e.g. rain) ignores the check unless
       # cfg_require_parked_auto_close is on: the weather protection comes first, the alarm says so.
       # ====================================================
-      - lambda: 'id(status_before_check) = id(status_observatory).state;'
-      - text_sensor.template.publish:
-          id: status_observatory
-          state: "Pre-Check..."
+      - lambda: 'id(state_before_check) = id(roof_state);'
+      - lambda: 'id(set_roof_state).execute(RS_PRECHECK);'
       - lambda: |-
           if (id(cfg_require_parked).state && !id(mount_parked).state) {
             if (auto_close && !id(cfg_require_parked_auto_close).state) {
@@ -587,7 +590,7 @@ script:
               id(alarm_observatory).publish_state("Auto-Close: Unsafe! (mount NOT parked)");
             } else {
               id(alarm_observatory).publish_state("ERROR: Mount Not Parked!");
-              id(status_observatory).publish_state(id(status_before_check));
+              id(set_roof_state).execute(id(state_before_check));
               id(sequence_close_roof).stop();
             }
           }
@@ -601,7 +604,7 @@ script:
           bool has_travel_h1 = (id(cfg_travel_time_close_h1).state > 0);
           if (!has_limit_h1 && !has_travel_h1) {
             id(alarm_observatory).publish_state("ERROR: No Limit + No Travel Time!");
-            id(status_observatory).publish_state(id(status_before_check));
+            id(set_roof_state).execute(id(state_before_check));
             id(sequence_close_roof).stop();
             return;
           }
@@ -611,7 +614,7 @@ script:
             bool has_travel_h2 = (id(cfg_travel_time_close_h2).state > 0);
             if (!has_limit_h2 && !has_travel_h2) {
               id(alarm_observatory).publish_state("ERROR: No Limit H2 + No Travel Time!");
-              id(status_observatory).publish_state(id(status_before_check));
+              id(set_roof_state).execute(id(state_before_check));
               id(sequence_close_roof).stop();
             }
           }
@@ -619,9 +622,7 @@ script:
       # ====================================================
       # STEP 3: WARNING SIREN
       # ====================================================
-      - text_sensor.template.publish:
-          id: status_observatory
-          state: "Warning..."
+      - lambda: 'id(set_roof_state).execute(RS_WARNING);'
       - script.execute: sequence_warning_siren
       - wait_until:
           condition:
@@ -637,9 +638,7 @@ script:
       # ====================================================
       # STEP 5: START MOTORS
       # ====================================================
-      - text_sensor.template.publish:
-          id: status_observatory
-          state: "Closing..."
+      - lambda: 'id(set_roof_state).execute(RS_CLOSING);'
       - cover.template.publish:
           id: cover_observatory_roof
           state: OPEN
@@ -720,13 +719,13 @@ script:
             if (mode != "single") ok = ok && id(combined_limit_close_2);
           }
           if (ok) {
-            id(status_observatory).publish_state("CLOSED");
+            id(set_roof_state).execute(RS_CLOSED);
             id(cover_observatory_roof).position = 0.0f;
             id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
             id(cover_observatory_roof).publish_state();
           } else {
             id(alarm_observatory).publish_state("ERROR: Limit Not Reached!");
-            id(status_observatory).publish_state("STOPPED");
+            id(set_roof_state).execute(RS_STOPPED);
             id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
             id(cover_observatory_roof).publish_state();
           }
@@ -896,16 +895,16 @@ interval:
           // Don't interfere with a running sequence. roof_moving only covers the travel itself;
           // a sequence is also active in its pre-check and warning phase.
           if (id(roof_moving)) return;
-          std::string st = id(status_observatory).state;
-          if (st == "Pre-Check..." || st == "Warning..." || st == "Opening..." || st == "Closing...") return;
+          int st = id(roof_state);
+          if (roro_state_is_sequence(st)) return;
 
           // Evaluate if roof should be closed according to policy
           std::string policy = id(cfg_unknown_policy).current_option();
           bool should_close = false;
 
-          if (st == "OPEN") {
+          if (st == RS_OPEN) {
             should_close = true;
-          } else if (st != "CLOSED") {
+          } else if (st != RS_CLOSED) {
             // State is "" (Unknown after boot), "STOPPED", or "ERROR: ..."
             if (policy == "treat_as_open") {
               should_close = true;
@@ -937,10 +936,10 @@ cover:
     has_position: true
 
     lambda: |-
-      std::string st = id(status_observatory).state;
+      int st = id(roof_state);
       // During active movement, return {} so explicit cover.template.publish
       // (set in the sequences) is not overridden by periodic lambda evaluation.
-      if (st == "Opening..." || st == "Closing..." || st == "Warning..." || st == "Pre-Check...") {
+      if (roro_state_is_sequence(st)) {
         return {};
       }
       // Right after a stop (and at boot) the polled limit switches may lag behind the roof.
@@ -960,10 +959,10 @@ cover:
       bool all_open = id(combined_limit_open) && (single || id(combined_limit_open_2));
       if (all_closed) {
         next_pos = COVER_CLOSED;
-        if (st != "CLOSED") id(status_observatory).publish_state("CLOSED");
+        if (st != RS_CLOSED) id(set_roof_state).execute(RS_CLOSED);
       } else if (all_open) {
         next_pos = COVER_OPEN;
-        if (st != "OPEN") id(status_observatory).publish_state("OPEN");
+        if (st != RS_OPEN) id(set_roof_state).execute(RS_OPEN);
       } else {
         // 2. Logic check: Are hardware limits even configured?
         std::string mode = id(cfg_roof_mode).current_option();
@@ -976,22 +975,22 @@ cover:
         bool no_open_limits  = (mode == "single") ? h1_o_none : (h1_o_none && h2_o_none);
 
         // 3. Fallback to text status ONLY IF no hardware limits are configured for that direction
-        if (st == "CLOSED" && no_close_limits) next_pos = COVER_CLOSED;
-        else if (st == "OPEN" && no_open_limits) next_pos = COVER_OPEN;
+        if (st == RS_CLOSED && no_close_limits) next_pos = COVER_CLOSED;
+        else if (st == RS_OPEN && no_open_limits) next_pos = COVER_OPEN;
       }
 
       // 4. Advanced Drift Diagnostics
       if (next_pos == 0.5f) {
         // A drift warning never replaces the E-STOP alarm (the lock stays visible until reset).
-        if (st == "OPEN") {
+        if (st == RS_OPEN) {
            if (!id(estop_locked)) id(alarm_observatory).publish_state("WARNING: Roof drifted from OPEN limit!");
-           id(status_observatory).publish_state("INTERMEDIATE");
-        } else if (st == "CLOSED") {
+           id(set_roof_state).execute(RS_INTERMEDIATE);
+        } else if (st == RS_CLOSED) {
            if (!id(estop_locked)) id(alarm_observatory).publish_state("WARNING: Roof drifted from CLOSE limit!");
-           id(status_observatory).publish_state("INTERMEDIATE");
-        } else if (st == "STOPPED" || st == "") {
+           id(set_roof_state).execute(RS_INTERMEDIATE);
+        } else if (st == RS_STOPPED || st == RS_UNKNOWN) {
            // First time we realize we are lost after a stop or boot
-           id(status_observatory).publish_state("INTERMEDIATE");
+           id(set_roof_state).execute(RS_INTERMEDIATE);
         }
       }
 

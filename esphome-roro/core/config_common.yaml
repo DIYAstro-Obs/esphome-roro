@@ -10,6 +10,7 @@
 esphome:
   includes:
     - esphome-roro/core/roro_limits.h
+    - esphome-roro/core/roro_state.h
 
 # --- 1. ROOF OPERATION MODE, DRIVE, LIMIT SWITCH LOGIC, POLICIES ---
 select:

@@ -55,6 +55,20 @@ flowchart TB
     WATCHDOG -->|unsafe + OPEN| SCR
 ```
 
+### Roof state (Enum)
+
+Der Zustand des Dachs ist **ein expliziter Wert**: das Global `roof_state` (Enum `RoofState` in `esphome-roro/core/roro_state.h`).
+Den Text-Sensor "Observatory Status" setzt ausschließlich das Script `set_roof_state` aus diesem Wert
+(`roro_state_text()`); Logik vergleicht `RS_*`-Konstanten und nie Texte.
+
+| Enum | Status-Text | Bedeutung |
+|---|---|---|
+| `RS_UNKNOWN` | (leer) | noch nichts bekannt (nach dem Booten) |
+| `RS_CLOSED` / `RS_OPEN` | `CLOSED` / `OPEN` | Dach steht am Endschalter, oder eine Sequenz endete erfolgreich |
+| `RS_INTERMEDIATE` | `INTERMEDIATE` | an keinem Endschalter (angehalten, von Hand bewegt, ohne Endschalter unbekannt) |
+| `RS_PRECHECK` `RS_WARNING` `RS_OPENING` `RS_CLOSING` | `Pre-Check...` `Warning...` `Opening...` `Closing...` | eine Sequenz läuft (`roro_state_is_sequence()`) |
+| `RS_STOPPED` | `STOPPED` | Übergang nach Stopp/Fehler, wird zu INTERMEDIATE oder OPEN/CLOSED |
+
 ---
 
 ## 2. Sequence: Dach öffnen (`sequence_open_roof`)
@@ -108,7 +122,7 @@ flowchart TD
 ```
 
 > **Status bei Abbruch:** Vor den Prüfungen (STEP 1 und 2) merkt sich die Sequenz den aktuellen Status
-> (`status_before_check`) und setzt "Pre-Check...". Bricht sie in diesen Schritten ab, schreibt sie den vorherigen
+> (`state_before_check`) und setzt "Pre-Check...". Bricht sie in diesen Schritten ab, schreibt sie den vorherigen
 > Status zurück. Der Grund steht nur im Alarm (`Alarm Status`). So bleibt der Status nie auf "Pre-Check..." hängen
 > und der Auto-Close-Watchdog sieht weiter den echten Dachzustand.
 
