@@ -245,7 +245,9 @@ Applies separately for open and close direction.
 | `or` | Either primary or auxiliary triggers the limit |
 | `and` | Both primary and auxiliary must trigger (redundancy) |
 
-If no limit switch is configured: travel time expiry counts as success.
+If no limit switch is configured: travel time expiry counts as success. The logic is set once for open and once for close and applies to both halves; in the dual modes both halves have to reach their limit.
+
+A switch that is not mapped never reports the limit: with `aux` or `and` but no aux switch assigned, every movement ends with `Limit Not Reached`. `or` keeps working when one of the two switches fails (the roof then stops at the other one).
 
 > [!WARNING]
 > **Operating without Limit Switches**

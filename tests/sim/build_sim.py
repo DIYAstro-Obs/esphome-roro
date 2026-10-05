@@ -110,7 +110,8 @@ interval:
           const float travel = ${sim_travel_s};
           const std::string drive = id(sim_drive).current_option();
           const bool needs_power = id(sim_needs_power).state;
-          const bool stuck = id(sim_stuck).state;
+          const bool stuck1 = id(sim_stuck).state || id(sim_stuck_h1).state;
+          const bool stuck2 = id(sim_stuck).state || id(sim_stuck_h2).state;
           bool r[8] = {id(phys_relay_0).state, id(phys_relay_1).state, id(phys_relay_2).state,
                        id(phys_relay_3).state, id(phys_relay_4).state, id(phys_relay_5).state,
                        id(phys_relay_6).state, id(phys_relay_7).state};
@@ -120,7 +121,7 @@ interval:
           id(sim_prev_relays) = now;
           auto rising = [&](int i) { return r[i] && !(prev & (1 << i)); };
 
-          auto step = [&](float &pos, int &dir, int &last_dir, int open_r, int close_r, int power_r) {
+          auto step = [&](float &pos, int &dir, int &last_dir, int open_r, int close_r, int power_r, bool stuck) {
             if (drive == "relay") {
               dir = (r[open_r] && !r[close_r]) ? 1 : ((r[close_r] && !r[open_r]) ? -1 : 0);
             } else if (!needs_power || r[power_r]) {
@@ -142,12 +143,28 @@ interval:
               if (pos <= 0.0f) { pos = 0.0f; if (dir == -1) { dir = 0; last_dir = -1; } }
             }
           };
-          step(id(sim_pos_h1), id(sim_dir_h1), id(sim_last_dir_h1), 0, 1, 4);
-          step(id(sim_pos_h2), id(sim_dir_h2), id(sim_last_dir_h2), 2, 3, 5);
-          id(phys_input_0).publish_state(id(sim_pos_h1) >= 1.0f);
-          id(phys_input_1).publish_state(id(sim_pos_h1) <= 0.0f);
-          id(phys_input_2).publish_state(id(sim_pos_h2) >= 1.0f);
-          id(phys_input_3).publish_state(id(sim_pos_h2) <= 0.0f);
+          step(id(sim_pos_h1), id(sim_dir_h1), id(sim_last_dir_h1), 0, 1, 4, stuck1);
+          step(id(sim_pos_h2), id(sim_dir_h2), id(sim_last_dir_h2), 2, 3, 5, stuck2);
+
+          // Limit switches. NC wiring: the contact is closed (input active) while the roof is NOT at
+          // the limit and opens at the limit. A dead primary switch never reports the limit.
+          const bool nc = id(sim_limits_nc).state;
+          const bool dead = id(sim_primary_dead).state;
+          auto sw = [&](bool at_limit) { return nc ? !at_limit : at_limit; };
+          const float p1 = id(sim_pos_h1);
+          const float p2 = id(sim_pos_h2);
+          id(phys_input_0).publish_state(sw(!dead && p1 >= 1.0f));
+          id(phys_input_1).publish_state(sw(!dead && p1 <= 0.0f));
+          id(phys_input_2).publish_state(sw(!dead && p2 >= 1.0f));
+          id(phys_input_3).publish_state(sw(!dead && p2 <= 0.0f));
+          // Aux limit switches on inputs 4..7 (instead of the test switches Sim Input 4..7):
+          // they trigger before the end of the travel (open at 60 %, close at 40 %).
+          if (id(sim_aux_limits).state) {
+            id(phys_input_4).publish_state(sw(p1 >= 0.6f));
+            id(phys_input_5).publish_state(sw(p1 <= 0.4f));
+            id(phys_input_6).publish_state(sw(p2 >= 0.6f));
+            id(phys_input_7).publish_state(sw(p2 <= 0.4f));
+          }
 """
 
 
@@ -202,10 +219,39 @@ switch:
     id: sim_stuck
     optimistic: true
     restore_mode: ALWAYS_OFF
+  # one roof half jams (the other keeps moving)
+  - platform: template
+    name: "Sim Stuck H1"
+    id: sim_stuck_h1
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  - platform: template
+    name: "Sim Stuck H2"
+    id: sim_stuck_h2
+    optimistic: true
+    restore_mode: ALWAYS_OFF
   # an impulse is only accepted while the power relay of that half (relay 4 = H1, 5 = H2) is on
   - platform: template
     name: "Sim Needs Power"
     id: sim_needs_power
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  # inputs 4..7 become the aux limit switches (H1 open/close, H2 open/close) driven by the roof model
+  - platform: template
+    name: "Sim Aux Limits"
+    id: sim_aux_limits
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  # limit switches wired normally closed (contact opens at the limit)
+  - platform: template
+    name: "Sim Limits NC"
+    id: sim_limits_nc
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  # the primary limit switches never report the limit (broken switch, aux still works)
+  - platform: template
+    name: "Sim Primary Dead"
+    id: sim_primary_dead
     optimistic: true
     restore_mode: ALWAYS_OFF
 

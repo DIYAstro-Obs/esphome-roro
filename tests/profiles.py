@@ -72,8 +72,17 @@ async def apply_profile(
     unsafe_action: str = "none",
     mark_closed: bool = True,
     estop: bool = True,
+    limits: bool = True,
+    aux_limits: bool = False,
+    nc_limits: bool = False,
 ):
-    """Configure the controller like a finished installation with the given profile."""
+    """Configure the controller like a finished installation with the given profile.
+
+    limits=False       no limit switch is mapped (travel time ends the movement)
+    aux_limits=True    aux limit switches on inputs 4..7 (the E-STOP, rain, mount parked and wall button
+                       inputs are left unmapped, the roof model drives those inputs instead)
+    nc_limits=True     the limit switches are wired normally closed (inputs 0..3, with aux 4..7)
+    """
     # Test-friendly timing. The firmware defaults are production values (5 s warning, 60 s travel
     # time, 10 s unsafe arming delay, 60 s cooldown) and would make every scenario slow.
     await r.number("Warning Delay", 0)
@@ -98,22 +107,33 @@ async def apply_profile(
     await r.select("Roof Mode", profile.roof_mode)
     await r.select("Motor Control Mode", profile.control_mode)
 
+    if nc_limits:
+        await r.switch("Sim Limits NC", True)
+        for n in range(8 if aux_limits else 4):
+            await r.switch(f"Input {n} - Normally Closed", True)
+    if aux_limits:
+        await r.switch("Sim Aux Limits", True)
+
     for half in range(1, profile.halves + 1):
         await r.select(f"Motor Open (Half {half})", f"phys_relay_{profile.open_relay(half)}")
         await r.select(f"Motor Close (Half {half})", f"phys_relay_{profile.close_relay(half)}")
-        await r.select(f"Limit Open (Half {half})", f"phys_input_{2 * (half - 1)}")
-        await r.select(f"Limit Close (Half {half})", f"phys_input_{2 * (half - 1) + 1}")
+        if limits:
+            await r.select(f"Limit Open (Half {half})", f"phys_input_{2 * (half - 1)}")
+            await r.select(f"Limit Close (Half {half})", f"phys_input_{2 * (half - 1) + 1}")
+        if aux_limits:
+            await r.select(f"Limit Open Aux (Half {half})", f"phys_input_{4 + 2 * (half - 1)}")
+            await r.select(f"Limit Close Aux (Half {half})", f"phys_input_{5 + 2 * (half - 1)}")
         if profile.impulse:
             await r.select(f"Power Relay (Half {half})", f"phys_relay_{profile.power_relay(half)}")
 
-    if estop:
-        await r.select("E-Stop Input", "phys_input_4")
-    await r.select("Unsafe Input 1", "phys_input_5")
-    await r.select("Mount Parked Input", "phys_input_6")
-    await r.select("Wall Button Open Input", "phys_input_7")
+    if not aux_limits:  # inputs 4..7 carry the aux limit switches otherwise
+        if estop:
+            await r.select("E-Stop Input", "phys_input_4")
+        await r.select("Unsafe Input 1", "phys_input_5")
+        await r.select("Mount Parked Input", "phys_input_6")
+        await r.select("Wall Button Open Input", "phys_input_7")
+        await r.sim_input(6, True)  # mount parked (only matters when "Require Mount Parked" is on)
     await r.select("Unsafe Condition Action", unsafe_action)
-
-    await r.sim_input(6, True)  # mount parked (only matters when "Require Mount Parked" is on)
 
     if mark_closed:
         await r.press("Override: Mark Roof as CLOSED")
