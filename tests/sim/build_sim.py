@@ -287,7 +287,7 @@ def build(out: pathlib.Path) -> None:
     assert count == 1, "select: block not found in the pins file"
     (out / "esphome-roro/hardware/hw_sim.yaml").write_text(hw_sim_yaml(select_part), encoding="utf-8")
 
-    # reuse substitutions + esphome: block (incl. on_boot config restore) of the real entry file
+    # reuse substitutions + esphome: block (incl. on_boot) of the real entry file
     main = (REPO / "ha-roro-controller.yaml").read_text(encoding="utf-8")
     head = main[: main.index("esp32:")]
     head = head.replace('name: "ha-roro-controller"', f'name: "{DEVICE}"')

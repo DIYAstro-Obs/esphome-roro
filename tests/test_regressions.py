@@ -49,8 +49,8 @@ DEFAULTS = {
 
 @pytest.mark.parametrize("key", list(DEFAULTS), ids=lambda k: k[1])
 async def test_documented_defaults_after_the_first_boot(roro, key):
-    """The template entities and the persisted globals both start with the documented default;
-    a global's initial_value alone never reached a fresh device."""
+    """A fresh device starts with the documented defaults (initial_value / initial_option of the
+    restoring template entities)."""
     domain, name = key
     expected = DEFAULTS[key]
     if domain == "number":

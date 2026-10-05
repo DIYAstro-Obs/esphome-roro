@@ -1,7 +1,6 @@
 # =========================================================
 # BOARD-AGNOSTIC I/O ROUTING LAYER
 # This file is hardware-independent. It defines:
-#   - Persistent globals for all hardware-mapping configuration
 #   - Virtual limit switches (logical_limit_*) that route to
 #     whichever phys_input_0..7 the cfg_* selects point to
 #   - Virtual motor outputs (logical_motor_*) that route to
@@ -14,10 +13,9 @@
 #          hardware pins file (hw_*_pins.yaml) included in ha-roro-controller.yaml.
 # =========================================================
 
-# --- 0. PERSISTENT CONFIGURATION GLOBALS ---
-# These globals store hardware mapping configuration with NVS persistence
-# Values are stored as int (index into options list)
-# Index 0 = "none", 1 = "phys_relay_0"/"phys_input_0", etc.
+# --- 0. RUNTIME GLOBALS ---
+# The mapping and timing settings themselves are template entities with restore_value
+# (selects "none" / "phys_relay_N" / "phys_input_N", numbers, NC switches); only runtime state is kept here.
 globals:
   # True while the mapped E-STOP input is active (NC-corrected). Updated by the 250 ms poll;
   # the Reset E-STOP Lockout button only releases the lock while this is false.
@@ -25,285 +23,46 @@ globals:
     type: bool
     initial_value: "false"
 
-  # Motor Control - Half 1
-  - id: global_cfg_motor_open
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_motor_close
-    type: int
-    restore_value: true
-    initial_value: '0'
-
-  # Limit Switches - Half 1
-  - id: global_cfg_limit_open
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_limit_open_aux
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_limit_close
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_limit_close_aux
-    type: int
-    restore_value: true
-    initial_value: '0'
-
-  # Motor Control - Half 2
-  - id: global_cfg_motor_open_2
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_motor_close_2
-    type: int
-    restore_value: true
-    initial_value: '0'
-
-  # Limit Switches - Half 2
-  - id: global_cfg_limit_open_2
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_limit_open_aux_2
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_limit_close_2
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_limit_close_aux_2
-    type: int
-    restore_value: true
-    initial_value: '0'
-
-  # Auxiliary Switches
-  - id: global_cfg_aux_switch_1
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_aux_switch_2
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_aux_switch_3
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_aux_switch_4
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_aux_switch_5
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_aux_switch_6
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_aux_switch_7
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_aux_switch_8
-    type: int
-    restore_value: true
-    initial_value: '0'
-
-  # Impulse Mode Power Relays
-  - id: global_cfg_power_relay_h1
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_power_relay_h2
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_siren
-    type: int
-    restore_value: true
-    initial_value: '0'
-
-  # Mount Parked Input
-  - id: global_cfg_mount_parked
-    type: int
-    restore_value: true
-    initial_value: '0'
-
-  # Unsafe Input Assignments
-  - id: global_cfg_unsafe_1
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_unsafe_2
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_unsafe_3
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_unsafe_4
-    type: int
-    restore_value: true
-    initial_value: '0'
-
-  # Unsafe Input Arming Delays (seconds, persistent)
-  - id: global_cfg_unsafe_1_arm_delay
-    type: float
-    restore_value: true
-    initial_value: '10.0'
-  - id: global_cfg_unsafe_2_arm_delay
-    type: float
-    restore_value: true
-    initial_value: '10.0'
-  - id: global_cfg_unsafe_3_arm_delay
-    type: float
-    restore_value: true
-    initial_value: '10.0'
-  - id: global_cfg_unsafe_4_arm_delay
-    type: float
-    restore_value: true
-    initial_value: '10.0'
-
-  # Unsafe Input Cooldown Delays (seconds, persistent)
-  - id: global_cfg_unsafe_1_cooldown
-    type: float
-    restore_value: true
-    initial_value: '60.0'
-  - id: global_cfg_unsafe_2_cooldown
-    type: float
-    restore_value: true
-    initial_value: '60.0'
-  - id: global_cfg_unsafe_3_cooldown
-    type: float
-    restore_value: true
-    initial_value: '60.0'
-  - id: global_cfg_unsafe_4_cooldown
-    type: float
-    restore_value: true
-    initial_value: '60.0'
-
   # Unsafe Input Timer Accumulators (runtime only, not persistent)
   - id: unsafe_1_arm_timer
     type: float
     restore_value: false
     initial_value: '0.0'
+
   - id: unsafe_2_arm_timer
     type: float
     restore_value: false
     initial_value: '0.0'
+
   - id: unsafe_3_arm_timer
     type: float
     restore_value: false
     initial_value: '0.0'
+
   - id: unsafe_4_arm_timer
     type: float
     restore_value: false
     initial_value: '0.0'
+
   - id: unsafe_1_cooldown_timer
     type: float
     restore_value: false
     initial_value: '0.0'
+
   - id: unsafe_2_cooldown_timer
     type: float
     restore_value: false
     initial_value: '0.0'
+
   - id: unsafe_3_cooldown_timer
     type: float
     restore_value: false
     initial_value: '0.0'
+
   - id: unsafe_4_cooldown_timer
     type: float
     restore_value: false
     initial_value: '0.0'
-
-  # Special Function Assignments
-  - id: global_cfg_estop
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_wall_open
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_wall_close
-    type: int
-    restore_value: true
-    initial_value: '0'
-
-  # Input Polarity (0=NO normally open, 1=NC normally closed)
-  - id: global_cfg_input_0_nc
-    type: bool
-    restore_value: true
-    initial_value: 'false'
-  - id: global_cfg_input_1_nc
-    type: bool
-    restore_value: true
-    initial_value: 'false'
-  - id: global_cfg_input_2_nc
-    type: bool
-    restore_value: true
-    initial_value: 'false'
-  - id: global_cfg_input_3_nc
-    type: bool
-    restore_value: true
-    initial_value: 'false'
-  - id: global_cfg_input_4_nc
-    type: bool
-    restore_value: true
-    initial_value: 'false'
-  - id: global_cfg_input_5_nc
-    type: bool
-    restore_value: true
-    initial_value: 'false'
-  - id: global_cfg_input_6_nc
-    type: bool
-    restore_value: true
-    initial_value: 'false'
-  - id: global_cfg_input_7_nc
-    type: bool
-    restore_value: true
-    initial_value: 'false'
-
-  # Aux Switch Startup States (0=off, 1=on)
-  - id: global_cfg_aux_switch_1_start
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_aux_switch_2_start
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_aux_switch_3_start
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_aux_switch_4_start
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_aux_switch_5_start
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_aux_switch_6_start
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_aux_switch_7_start
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_aux_switch_8_start
-    type: int
-    restore_value: true
-    initial_value: '0'
 
 # --- 1. VIRTUAL LIMIT SWITCHES ---
 # Template sensors that route to physical inputs based on cfg_* select settings.
@@ -381,14 +140,14 @@ binary_sensor:
     lambda: |-
       std::string sel = id(cfg_mount_parked).current_option();
       if (sel == "none") return true;  // No sensor configured = assume parked (safe default)
-      if (sel == "phys_input_0") return id(phys_input_0).state ^ id(global_cfg_input_0_nc);
-      if (sel == "phys_input_1") return id(phys_input_1).state ^ id(global_cfg_input_1_nc);
-      if (sel == "phys_input_2") return id(phys_input_2).state ^ id(global_cfg_input_2_nc);
-      if (sel == "phys_input_3") return id(phys_input_3).state ^ id(global_cfg_input_3_nc);
-      if (sel == "phys_input_4") return id(phys_input_4).state ^ id(global_cfg_input_4_nc);
-      if (sel == "phys_input_5") return id(phys_input_5).state ^ id(global_cfg_input_5_nc);
-      if (sel == "phys_input_6") return id(phys_input_6).state ^ id(global_cfg_input_6_nc);
-      if (sel == "phys_input_7") return id(phys_input_7).state ^ id(global_cfg_input_7_nc);
+      if (sel == "phys_input_0") return id(phys_input_0).state ^ id(cfg_input_0_nc).state;
+      if (sel == "phys_input_1") return id(phys_input_1).state ^ id(cfg_input_1_nc).state;
+      if (sel == "phys_input_2") return id(phys_input_2).state ^ id(cfg_input_2_nc).state;
+      if (sel == "phys_input_3") return id(phys_input_3).state ^ id(cfg_input_3_nc).state;
+      if (sel == "phys_input_4") return id(phys_input_4).state ^ id(cfg_input_4_nc).state;
+      if (sel == "phys_input_5") return id(phys_input_5).state ^ id(cfg_input_5_nc).state;
+      if (sel == "phys_input_6") return id(phys_input_6).state ^ id(cfg_input_6_nc).state;
+      if (sel == "phys_input_7") return id(phys_input_7).state ^ id(cfg_input_7_nc).state;
       return true;  // Unknown option = assume parked
 
 # --- 2. VIRTUAL MOTOR OUTPUTS, POWER RELAYS, AUX SWITCHES, STARTUP CONFIG ---
@@ -948,10 +707,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_aux_switch_1_start) = 1;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_aux_switch_1_start) = 0;'
 
   - id: cfg_aux_switch_2_start_on
     platform: template
@@ -960,10 +715,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_aux_switch_2_start) = 1;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_aux_switch_2_start) = 0;'
 
   - id: cfg_aux_switch_3_start_on
     platform: template
@@ -972,10 +723,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_aux_switch_3_start) = 1;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_aux_switch_3_start) = 0;'
 
   - id: cfg_aux_switch_4_start_on
     platform: template
@@ -984,10 +731,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_aux_switch_4_start) = 1;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_aux_switch_4_start) = 0;'
 
   - id: cfg_aux_switch_5_start_on
     platform: template
@@ -996,10 +739,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_aux_switch_5_start) = 1;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_aux_switch_5_start) = 0;'
 
   - id: cfg_aux_switch_6_start_on
     platform: template
@@ -1008,10 +747,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_aux_switch_6_start) = 1;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_aux_switch_6_start) = 0;'
 
   - id: cfg_aux_switch_7_start_on
     platform: template
@@ -1020,10 +755,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_aux_switch_7_start) = 1;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_aux_switch_7_start) = 0;'
 
   - id: cfg_aux_switch_8_start_on
     platform: template
@@ -1032,10 +763,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_aux_switch_8_start) = 1;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_aux_switch_8_start) = 0;'
 
   # === Input Polarity Configuration ===
   # OFF = Normally Open (NO): signal is true when contact closes
@@ -1048,10 +775,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_input_0_nc) = true;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_input_0_nc) = false;'
 
   - id: cfg_input_1_nc
     platform: template
@@ -1060,10 +783,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_input_1_nc) = true;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_input_1_nc) = false;'
 
   - id: cfg_input_2_nc
     platform: template
@@ -1072,10 +791,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_input_2_nc) = true;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_input_2_nc) = false;'
 
   - id: cfg_input_3_nc
     platform: template
@@ -1084,10 +799,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_input_3_nc) = true;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_input_3_nc) = false;'
 
   - id: cfg_input_4_nc
     platform: template
@@ -1096,10 +807,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_input_4_nc) = true;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_input_4_nc) = false;'
 
   - id: cfg_input_5_nc
     platform: template
@@ -1108,10 +815,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_input_5_nc) = true;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_input_5_nc) = false;'
 
   - id: cfg_input_6_nc
     platform: template
@@ -1120,10 +823,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_input_6_nc) = true;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_input_6_nc) = false;'
 
   - id: cfg_input_7_nc
     platform: template
@@ -1132,10 +831,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
-    on_turn_on:
-      - lambda: 'id(global_cfg_input_7_nc) = true;'
-    on_turn_off:
-      - lambda: 'id(global_cfg_input_7_nc) = false;'
 
 # --- 3b. SPECIAL FUNCTION SELECTS ---
 select:
@@ -1155,9 +850,7 @@ select:
       - "phys_input_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_estop) = id(cfg_estop).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_wall_open
     platform: template
@@ -1175,9 +868,7 @@ select:
       - "phys_input_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_wall_open) = id(cfg_wall_open).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_wall_close
     platform: template
@@ -1195,9 +886,7 @@ select:
       - "phys_input_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_wall_close) = id(cfg_wall_close).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_unsafe_1
     platform: template
@@ -1215,9 +904,7 @@ select:
       - "phys_input_6"
       - "phys_input_7"
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_unsafe_1) = id(cfg_unsafe_1).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_unsafe_2
     platform: template
@@ -1235,9 +922,7 @@ select:
       - "phys_input_6"
       - "phys_input_7"
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_unsafe_2) = id(cfg_unsafe_2).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_unsafe_3
     platform: template
@@ -1255,9 +940,7 @@ select:
       - "phys_input_6"
       - "phys_input_7"
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_unsafe_3) = id(cfg_unsafe_3).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_unsafe_4
     platform: template
@@ -1275,9 +958,7 @@ select:
       - "phys_input_6"
       - "phys_input_7"
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_unsafe_4) = id(cfg_unsafe_4).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_siren
     platform: template
@@ -1295,9 +976,7 @@ select:
       - "phys_relay_6"
       - "phys_relay_7"
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_siren) = id(cfg_siren).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_mount_parked
     platform: template
@@ -1315,9 +994,7 @@ select:
       - "phys_input_6"
       - "phys_input_7"
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_mount_parked) = id(cfg_mount_parked).active_index().value_or(0);'
+    restore_value: true
 
 # --- 4. INPUT CHANGE HANDLER ---
 # Central handler called by every phys_input on_state (raw = state of the physical input).
@@ -1335,14 +1012,14 @@ script:
       - lambda: |-
           bool nc = false;
           switch (input_index) {
-            case 0: nc = id(global_cfg_input_0_nc); break;
-            case 1: nc = id(global_cfg_input_1_nc); break;
-            case 2: nc = id(global_cfg_input_2_nc); break;
-            case 3: nc = id(global_cfg_input_3_nc); break;
-            case 4: nc = id(global_cfg_input_4_nc); break;
-            case 5: nc = id(global_cfg_input_5_nc); break;
-            case 6: nc = id(global_cfg_input_6_nc); break;
-            case 7: nc = id(global_cfg_input_7_nc); break;
+            case 0: nc = id(cfg_input_0_nc).state; break;
+            case 1: nc = id(cfg_input_1_nc).state; break;
+            case 2: nc = id(cfg_input_2_nc).state; break;
+            case 3: nc = id(cfg_input_3_nc).state; break;
+            case 4: nc = id(cfg_input_4_nc).state; break;
+            case 5: nc = id(cfg_input_5_nc).state; break;
+            case 6: nc = id(cfg_input_6_nc).state; break;
+            case 7: nc = id(cfg_input_7_nc).state; break;
           }
           if (!(raw ^ nc)) return;  // not active (released / NC loop closed)
 
@@ -1375,10 +1052,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 10
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_unsafe_1_arm_delay) = x;'
 
   - id: cfg_unsafe_1_cooldown
     platform: template
@@ -1391,10 +1066,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 60
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_unsafe_1_cooldown) = x;'
 
   - id: cfg_unsafe_2_arm_delay
     platform: template
@@ -1407,10 +1080,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 10
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_unsafe_2_arm_delay) = x;'
 
   - id: cfg_unsafe_2_cooldown
     platform: template
@@ -1423,10 +1094,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 60
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_unsafe_2_cooldown) = x;'
 
   - id: cfg_unsafe_3_arm_delay
     platform: template
@@ -1439,10 +1108,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 10
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_unsafe_3_arm_delay) = x;'
 
   - id: cfg_unsafe_3_cooldown
     platform: template
@@ -1455,10 +1122,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 60
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_unsafe_3_cooldown) = x;'
 
   - id: cfg_unsafe_4_arm_delay
     platform: template
@@ -1471,10 +1136,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 10
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_unsafe_4_arm_delay) = x;'
 
   - id: cfg_unsafe_4_cooldown
     platform: template
@@ -1487,10 +1150,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 60
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_unsafe_4_cooldown) = x;'
 
 # --- 6. LIMIT SWITCH POLLING ---
 # TemplateBinarySensor doesn't auto-poll. This interval calls publish_state
@@ -1516,14 +1177,14 @@ interval:
             return false;
           };
           // Apply NC inversion per input (XOR with polarity config)
-          bool i0=id(phys_input_0).state ^ id(global_cfg_input_0_nc);
-          bool i1=id(phys_input_1).state ^ id(global_cfg_input_1_nc);
-          bool i2=id(phys_input_2).state ^ id(global_cfg_input_2_nc);
-          bool i3=id(phys_input_3).state ^ id(global_cfg_input_3_nc);
-          bool i4=id(phys_input_4).state ^ id(global_cfg_input_4_nc);
-          bool i5=id(phys_input_5).state ^ id(global_cfg_input_5_nc);
-          bool i6=id(phys_input_6).state ^ id(global_cfg_input_6_nc);
-          bool i7=id(phys_input_7).state ^ id(global_cfg_input_7_nc);
+          bool i0=id(phys_input_0).state ^ id(cfg_input_0_nc).state;
+          bool i1=id(phys_input_1).state ^ id(cfg_input_1_nc).state;
+          bool i2=id(phys_input_2).state ^ id(cfg_input_2_nc).state;
+          bool i3=id(phys_input_3).state ^ id(cfg_input_3_nc).state;
+          bool i4=id(phys_input_4).state ^ id(cfg_input_4_nc).state;
+          bool i5=id(phys_input_5).state ^ id(cfg_input_5_nc).state;
+          bool i6=id(phys_input_6).state ^ id(cfg_input_6_nc).state;
+          bool i7=id(phys_input_7).state ^ id(cfg_input_7_nc).state;
           // Capture evaluation results to local variables for synchronous processing
           bool o1 = eval(id(cfg_limit_open).current_option(), i0,i1,i2,i3,i4,i5,i6,i7);
           bool oa1 = eval(id(cfg_limit_open_aux).current_option(), i0,i1,i2,i3,i4,i5,i6,i7);
@@ -1581,16 +1242,16 @@ interval:
               }
             };
             unsafe_update(id(cfg_unsafe_1).current_option(),
-              id(global_cfg_unsafe_1_arm_delay), id(global_cfg_unsafe_1_cooldown),
+              id(cfg_unsafe_1_arm_delay).state, id(cfg_unsafe_1_cooldown).state,
               id(unsafe_1_arm_timer), id(unsafe_1_cooldown_timer), id(unsafe_input_1));
             unsafe_update(id(cfg_unsafe_2).current_option(),
-              id(global_cfg_unsafe_2_arm_delay), id(global_cfg_unsafe_2_cooldown),
+              id(cfg_unsafe_2_arm_delay).state, id(cfg_unsafe_2_cooldown).state,
               id(unsafe_2_arm_timer), id(unsafe_2_cooldown_timer), id(unsafe_input_2));
             unsafe_update(id(cfg_unsafe_3).current_option(),
-              id(global_cfg_unsafe_3_arm_delay), id(global_cfg_unsafe_3_cooldown),
+              id(cfg_unsafe_3_arm_delay).state, id(cfg_unsafe_3_cooldown).state,
               id(unsafe_3_arm_timer), id(unsafe_3_cooldown_timer), id(unsafe_input_3));
             unsafe_update(id(cfg_unsafe_4).current_option(),
-              id(global_cfg_unsafe_4_arm_delay), id(global_cfg_unsafe_4_cooldown),
+              id(cfg_unsafe_4_arm_delay).state, id(cfg_unsafe_4_cooldown).state,
               id(unsafe_4_arm_timer), id(unsafe_4_cooldown_timer), id(unsafe_input_4));
           }
           {

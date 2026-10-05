@@ -3,90 +3,15 @@
 # These settings are hardware-independent and apply to all boards
 # =========================================================
 
-# --- 0. PERSISTENT CONFIGURATION GLOBALS ---
-# These globals store configuration settings with NVS persistence
-# Select values are stored as int (index into options list)
-# Index 0 = first option, 1 = second option, etc.
+# Every setting below is a template entity with restore_value: it keeps its value over reboots
+# (stored in flash by ESPHome) and starts with initial_value / initial_option on a new device.
+
 # C++ helpers used by the lambdas (paths are relative to the main YAML file)
 esphome:
   includes:
     - esphome-roro/core/roro_limits.h
 
-globals:
-  # Operation Mode Selects (stored as index)
-  - id: global_cfg_unsafe_action
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_roof_mode
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_control_mode
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_limit_logic_open
-    type: int
-    restore_value: true
-    initial_value: '0'
-  - id: global_cfg_limit_logic_close
-    type: int
-    restore_value: true
-    initial_value: '0'
-  # Index into the options of cfg_unknown_policy; 1 = treat_as_open (default, safety first)
-  - id: global_cfg_unknown_policy
-    type: int
-    restore_value: true
-    initial_value: '1'
-
-  # Timing Settings (float for decimal values)
-  - id: global_cfg_stagger_delay
-    type: float
-    restore_value: true
-    initial_value: '3.0'
-  - id: global_cfg_warning_delay
-    type: float
-    restore_value: true
-    initial_value: '5.0'
-
-  # Impulse Mode Settings
-  - id: global_cfg_impulse_duration_h1
-    type: float
-    restore_value: true
-    initial_value: '500.0'
-  - id: global_cfg_impulse_duration_h2
-    type: float
-    restore_value: true
-    initial_value: '500.0'
-  - id: global_cfg_power_relay_delay
-    type: float
-    restore_value: true
-    initial_value: '1.0'
-
-  # Travel Time Settings
-  - id: global_cfg_travel_time_open_h1
-    type: float
-    restore_value: true
-    initial_value: '60.0'
-  - id: global_cfg_travel_time_close_h1
-    type: float
-    restore_value: true
-    initial_value: '60.0'
-  - id: global_cfg_travel_time_open_h2
-    type: float
-    restore_value: true
-    initial_value: '60.0'
-  - id: global_cfg_travel_time_close_h2
-    type: float
-    restore_value: true
-    initial_value: '60.0'
-
-# NOTE: esp32: on_boot is defined in ha-roro-controller.yaml to handle persistence
-# The globals and on_value triggers are defined above
-
-# --- 1. ROOF OPERATION MODE ---
-# --- 4. LIMIT SWITCH LOGIC ---
+# --- 1. ROOF OPERATION MODE, DRIVE, LIMIT SWITCH LOGIC, POLICIES ---
 select:
   - id: cfg_unsafe_action
     platform: template
@@ -99,9 +24,7 @@ select:
       - "auto_close"
       - "prevent_and_close"
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_unsafe_action) = id(cfg_unsafe_action).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_roof_mode
     platform: template
@@ -113,9 +36,7 @@ select:
       - "dual_sync"      # Two halves, simultaneous
       - "dual_stagger"   # Two halves, time-delayed
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_roof_mode) = id(cfg_roof_mode).active_index().value_or(0);'
+    restore_value: true
 
   # Motor Control Mode
   - id: cfg_control_mode
@@ -128,9 +49,7 @@ select:
       - "single_impulse"  # Garage: 1 relay impulse toggles direction
       - "dual_impulse"   # Garage: 2 relay impulses for open/close
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_control_mode) = id(cfg_control_mode).active_index().value_or(0);'
+    restore_value: true
 
   # Logic for OPEN limit switches
   - id: cfg_limit_logic_open
@@ -144,9 +63,7 @@ select:
       - "or"        # Either switch activates
       - "and"       # Both switches must activate (redundancy)
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_limit_logic_open) = id(cfg_limit_logic_open).active_index().value_or(0);'
+    restore_value: true
 
   # Logic for CLOSE limit switches
   - id: cfg_limit_logic_close
@@ -160,9 +77,7 @@ select:
       - "or"        # Either switch activates
       - "and"       # Both switches must activate (redundancy)
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_limit_logic_close) = id(cfg_limit_logic_close).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_unknown_policy
     platform: template
@@ -171,12 +86,10 @@ select:
     entity_category: config
     options:
       - "ignore"
-      - "treat_as_open"   # default (global_cfg_unknown_policy initial_value = 1)
+      - "treat_as_open"   # default (initial_option)
     optimistic: true
+    restore_value: true
     initial_option: "treat_as_open"
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_unknown_policy) = id(cfg_unknown_policy).active_index().value_or(0);'
 
 # --- 2. TIMING SETTINGS ---
 number:
@@ -192,10 +105,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 3
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_stagger_delay) = x;'
 
   # Warning siren delay before opening/closing
   - id: cfg_warning_delay
@@ -209,10 +120,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 5
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_warning_delay) = x;'
 
   # === Impulse Mode Settings ===
   # Impulse duration for garage door motors (Half 1)
@@ -227,10 +136,8 @@ number:
     unit_of_measurement: "ms"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 500
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_impulse_duration_h1) = x;'
 
   # Impulse duration for garage door motors (Half 2)
   - id: cfg_impulse_duration_h2
@@ -244,10 +151,8 @@ number:
     unit_of_measurement: "ms"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 500
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_impulse_duration_h2) = x;'
 
   # Delay after power relay ON (before motor) and after motor OFF (before power relay OFF)
   - id: cfg_power_relay_delay
@@ -261,10 +166,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 1
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_power_relay_delay) = x;'
 
   # Measured travel time for open (Half 1) - used for timeout
   - id: cfg_travel_time_open_h1
@@ -278,10 +181,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 60
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_travel_time_open_h1) = x;'
 
   # Measured travel time for close (Half 1) - used for timeout
   - id: cfg_travel_time_close_h1
@@ -295,10 +196,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 60
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_travel_time_close_h1) = x;'
 
   # Measured travel time for open (Half 2) - used for timeout
   - id: cfg_travel_time_open_h2
@@ -312,10 +211,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 60
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_travel_time_open_h2) = x;'
 
   # Measured travel time for close (Half 2) - used for timeout
   - id: cfg_travel_time_close_h2
@@ -329,10 +226,8 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    restore_value: true
     initial_value: 60
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_travel_time_close_h2) = x;'
 
 # --- 3. SAFETY SWITCHES ---
 switch:

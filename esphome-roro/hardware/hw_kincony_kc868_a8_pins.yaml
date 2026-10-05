@@ -242,9 +242,7 @@ select:
       - "phys_relay_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_motor_open) = id(cfg_motor_open).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_motor_close
     platform: template
@@ -262,9 +260,7 @@ select:
       - "phys_relay_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_motor_close) = id(cfg_motor_close).active_index().value_or(0);'
+    restore_value: true
 
   # Limit Switches - Half 1
   - id: cfg_limit_open
@@ -285,9 +281,7 @@ select:
       - "always_off"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_limit_open) = id(cfg_limit_open).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_limit_open_aux
     platform: template
@@ -307,9 +301,7 @@ select:
       - "always_off"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_limit_open_aux) = id(cfg_limit_open_aux).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_limit_close
     platform: template
@@ -329,9 +321,7 @@ select:
       - "always_off"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_limit_close) = id(cfg_limit_close).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_limit_close_aux
     platform: template
@@ -351,9 +341,7 @@ select:
       - "always_off"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_limit_close_aux) = id(cfg_limit_close_aux).active_index().value_or(0);'
+    restore_value: true
 
   # Motor Control - Half 2
   - id: cfg_motor_open_2
@@ -372,9 +360,7 @@ select:
       - "phys_relay_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_motor_open_2) = id(cfg_motor_open_2).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_motor_close_2
     platform: template
@@ -392,9 +378,7 @@ select:
       - "phys_relay_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_motor_close_2) = id(cfg_motor_close_2).active_index().value_or(0);'
+    restore_value: true
 
   # Limit Switches - Half 2
   - id: cfg_limit_open_2
@@ -415,9 +399,7 @@ select:
       - "always_off"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_limit_open_2) = id(cfg_limit_open_2).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_limit_open_aux_2
     platform: template
@@ -437,9 +419,7 @@ select:
       - "always_off"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_limit_open_aux_2) = id(cfg_limit_open_aux_2).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_limit_close_2
     platform: template
@@ -459,9 +439,7 @@ select:
       - "always_off"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_limit_close_2) = id(cfg_limit_close_2).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_limit_close_aux_2
     platform: template
@@ -481,9 +459,7 @@ select:
       - "always_off"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_limit_close_aux_2) = id(cfg_limit_close_aux_2).active_index().value_or(0);'
+    restore_value: true
 
   # Auxiliary Switch Configuration
   - id: cfg_aux_switch_1
@@ -502,9 +478,7 @@ select:
       - "phys_relay_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_aux_switch_1) = id(cfg_aux_switch_1).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_aux_switch_2
     platform: template
@@ -522,9 +496,7 @@ select:
       - "phys_relay_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_aux_switch_2) = id(cfg_aux_switch_2).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_aux_switch_3
     platform: template
@@ -542,9 +514,7 @@ select:
       - "phys_relay_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_aux_switch_3) = id(cfg_aux_switch_3).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_aux_switch_4
     platform: template
@@ -562,9 +532,7 @@ select:
       - "phys_relay_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_aux_switch_4) = id(cfg_aux_switch_4).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_aux_switch_5
     platform: template
@@ -582,9 +550,7 @@ select:
       - "phys_relay_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_aux_switch_5) = id(cfg_aux_switch_5).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_aux_switch_6
     platform: template
@@ -602,9 +568,7 @@ select:
       - "phys_relay_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_aux_switch_6) = id(cfg_aux_switch_6).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_aux_switch_7
     platform: template
@@ -622,9 +586,7 @@ select:
       - "phys_relay_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_aux_switch_7) = id(cfg_aux_switch_7).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_aux_switch_8
     platform: template
@@ -642,9 +604,7 @@ select:
       - "phys_relay_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_aux_switch_8) = id(cfg_aux_switch_8).active_index().value_or(0);'
+    restore_value: true
 
   # === Impulse Mode: Power Relay Selection ===
   # For impulse modes, defines which relay controls motor power
@@ -664,9 +624,7 @@ select:
       - "phys_relay_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_power_relay_h1) = id(cfg_power_relay_h1).active_index().value_or(0);'
+    restore_value: true
 
   - id: cfg_power_relay_h2
     platform: template
@@ -684,6 +642,4 @@ select:
       - "phys_relay_7"
     entity_category: config
     optimistic: true
-    on_value:
-      then:
-        - lambda: 'id(global_cfg_power_relay_h2) = id(cfg_power_relay_h2).active_index().value_or(0);'
+    restore_value: true

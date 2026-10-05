@@ -11,140 +11,12 @@ esphome:
   name: ${name}
   # Encrypted OTA (ota: encryption) needs ESPHome 2026.9.0 or newer
   min_version: "2026.9.0"
-  # === PERSISTENT CONFIGURATION RESTORE ===
-  # Restores all select and number values from NVS on boot
-  # Priority -100 ensures all components are initialized first
-  # v2 - force recompile
+  # Settings (selects, numbers, switches with restore_value) restore themselves; only these two
+  # things have to happen once the whole configuration is up.
   on_boot:
     priority: -100
     then:
-      - logger.log: "Restoring config from NVS v2..."
-      - lambda: |-
-          ESP_LOGI("persist", "global_cfg_motor_open = %d", id(global_cfg_motor_open));
-          ESP_LOGI("persist", "global_cfg_aux_switch_1 = %d", id(global_cfg_aux_switch_1));
-
-      # === config_common.yaml selects (restored by index) ===
-      - lambda: |-
-          auto& opts_ua = id(cfg_unsafe_action).traits.get_options();
-          if (id(global_cfg_unsafe_action) < (int)opts_ua.size()) id(cfg_unsafe_action).publish_state(opts_ua[id(global_cfg_unsafe_action)]);
-          auto& opts_rm = id(cfg_roof_mode).traits.get_options();
-          if (id(global_cfg_roof_mode) < (int)opts_rm.size()) id(cfg_roof_mode).publish_state(opts_rm[id(global_cfg_roof_mode)]);
-          auto& opts_cm = id(cfg_control_mode).traits.get_options();
-          if (id(global_cfg_control_mode) < (int)opts_cm.size()) id(cfg_control_mode).publish_state(opts_cm[id(global_cfg_control_mode)]);
-          auto& opts_llo = id(cfg_limit_logic_open).traits.get_options();
-          if (id(global_cfg_limit_logic_open) < (int)opts_llo.size()) id(cfg_limit_logic_open).publish_state(opts_llo[id(global_cfg_limit_logic_open)]);
-          auto& opts_llc = id(cfg_limit_logic_close).traits.get_options();
-          if (id(global_cfg_limit_logic_close) < (int)opts_llc.size()) id(cfg_limit_logic_close).publish_state(opts_llc[id(global_cfg_limit_logic_close)]);
-          auto& opts_up = id(cfg_unknown_policy).traits.get_options();
-          if (id(global_cfg_unknown_policy) < (int)opts_up.size()) id(cfg_unknown_policy).publish_state(opts_up[id(global_cfg_unknown_policy)]);
-
-      # === config_common.yaml numbers ===
-      - lambda: id(cfg_stagger_delay).publish_state(id(global_cfg_stagger_delay));
-      - lambda: id(cfg_warning_delay).publish_state(id(global_cfg_warning_delay));
-      - lambda: id(cfg_impulse_duration_h1).publish_state(id(global_cfg_impulse_duration_h1));
-      - lambda: id(cfg_impulse_duration_h2).publish_state(id(global_cfg_impulse_duration_h2));
-      - lambda: id(cfg_power_relay_delay).publish_state(id(global_cfg_power_relay_delay));
-      - lambda: id(cfg_travel_time_open_h1).publish_state(id(global_cfg_travel_time_open_h1));
-      - lambda: id(cfg_travel_time_close_h1).publish_state(id(global_cfg_travel_time_close_h1));
-      - lambda: id(cfg_travel_time_open_h2).publish_state(id(global_cfg_travel_time_open_h2));
-      - lambda: id(cfg_travel_time_close_h2).publish_state(id(global_cfg_travel_time_close_h2));
-
-      # === hw_kincony_kc868_a8_config.yaml selects (restored by index) ===
-      - lambda: |-
-          auto& opts_motor = id(cfg_motor_open).traits.get_options();
-          if (id(global_cfg_motor_open) < (int)opts_motor.size()) id(cfg_motor_open).publish_state(opts_motor[id(global_cfg_motor_open)]);
-          auto& opts_mc = id(cfg_motor_close).traits.get_options();
-          if (id(global_cfg_motor_close) < (int)opts_mc.size()) id(cfg_motor_close).publish_state(opts_mc[id(global_cfg_motor_close)]);
-          auto& opts_lo = id(cfg_limit_open).traits.get_options();
-          if (id(global_cfg_limit_open) < (int)opts_lo.size()) id(cfg_limit_open).publish_state(opts_lo[id(global_cfg_limit_open)]);
-          auto& opts_loa = id(cfg_limit_open_aux).traits.get_options();
-          if (id(global_cfg_limit_open_aux) < (int)opts_loa.size()) id(cfg_limit_open_aux).publish_state(opts_loa[id(global_cfg_limit_open_aux)]);
-          auto& opts_lc = id(cfg_limit_close).traits.get_options();
-          if (id(global_cfg_limit_close) < (int)opts_lc.size()) id(cfg_limit_close).publish_state(opts_lc[id(global_cfg_limit_close)]);
-          auto& opts_lca = id(cfg_limit_close_aux).traits.get_options();
-          if (id(global_cfg_limit_close_aux) < (int)opts_lca.size()) id(cfg_limit_close_aux).publish_state(opts_lca[id(global_cfg_limit_close_aux)]);
-          auto& opts_mo2 = id(cfg_motor_open_2).traits.get_options();
-          if (id(global_cfg_motor_open_2) < (int)opts_mo2.size()) id(cfg_motor_open_2).publish_state(opts_mo2[id(global_cfg_motor_open_2)]);
-          auto& opts_mc2 = id(cfg_motor_close_2).traits.get_options();
-          if (id(global_cfg_motor_close_2) < (int)opts_mc2.size()) id(cfg_motor_close_2).publish_state(opts_mc2[id(global_cfg_motor_close_2)]);
-          auto& opts_lo2 = id(cfg_limit_open_2).traits.get_options();
-          if (id(global_cfg_limit_open_2) < (int)opts_lo2.size()) id(cfg_limit_open_2).publish_state(opts_lo2[id(global_cfg_limit_open_2)]);
-          auto& opts_loa2 = id(cfg_limit_open_aux_2).traits.get_options();
-          if (id(global_cfg_limit_open_aux_2) < (int)opts_loa2.size()) id(cfg_limit_open_aux_2).publish_state(opts_loa2[id(global_cfg_limit_open_aux_2)]);
-          auto& opts_lc2 = id(cfg_limit_close_2).traits.get_options();
-          if (id(global_cfg_limit_close_2) < (int)opts_lc2.size()) id(cfg_limit_close_2).publish_state(opts_lc2[id(global_cfg_limit_close_2)]);
-          auto& opts_lca2 = id(cfg_limit_close_aux_2).traits.get_options();
-          if (id(global_cfg_limit_close_aux_2) < (int)opts_lca2.size()) id(cfg_limit_close_aux_2).publish_state(opts_lca2[id(global_cfg_limit_close_aux_2)]);
-          auto& opts_as1 = id(cfg_aux_switch_1).traits.get_options();
-          if (id(global_cfg_aux_switch_1) < (int)opts_as1.size()) id(cfg_aux_switch_1).publish_state(opts_as1[id(global_cfg_aux_switch_1)]);
-          auto& opts_as2 = id(cfg_aux_switch_2).traits.get_options();
-          if (id(global_cfg_aux_switch_2) < (int)opts_as2.size()) id(cfg_aux_switch_2).publish_state(opts_as2[id(global_cfg_aux_switch_2)]);
-          auto& opts_as3 = id(cfg_aux_switch_3).traits.get_options();
-          if (id(global_cfg_aux_switch_3) < (int)opts_as3.size()) id(cfg_aux_switch_3).publish_state(opts_as3[id(global_cfg_aux_switch_3)]);
-          auto& opts_as4 = id(cfg_aux_switch_4).traits.get_options();
-          if (id(global_cfg_aux_switch_4) < (int)opts_as4.size()) id(cfg_aux_switch_4).publish_state(opts_as4[id(global_cfg_aux_switch_4)]);
-          auto& opts_as5 = id(cfg_aux_switch_5).traits.get_options();
-          if (id(global_cfg_aux_switch_5) < (int)opts_as5.size()) id(cfg_aux_switch_5).publish_state(opts_as5[id(global_cfg_aux_switch_5)]);
-          auto& opts_as6 = id(cfg_aux_switch_6).traits.get_options();
-          if (id(global_cfg_aux_switch_6) < (int)opts_as6.size()) id(cfg_aux_switch_6).publish_state(opts_as6[id(global_cfg_aux_switch_6)]);
-          auto& opts_as7 = id(cfg_aux_switch_7).traits.get_options();
-          if (id(global_cfg_aux_switch_7) < (int)opts_as7.size()) id(cfg_aux_switch_7).publish_state(opts_as7[id(global_cfg_aux_switch_7)]);
-          auto& opts_as8 = id(cfg_aux_switch_8).traits.get_options();
-          if (id(global_cfg_aux_switch_8) < (int)opts_as8.size()) id(cfg_aux_switch_8).publish_state(opts_as8[id(global_cfg_aux_switch_8)]);
-          auto& opts_pr1 = id(cfg_power_relay_h1).traits.get_options();
-          if (id(global_cfg_power_relay_h1) < (int)opts_pr1.size()) id(cfg_power_relay_h1).publish_state(opts_pr1[id(global_cfg_power_relay_h1)]);
-          auto& opts_pr2 = id(cfg_power_relay_h2).traits.get_options();
-          if (id(global_cfg_power_relay_h2) < (int)opts_pr2.size()) id(cfg_power_relay_h2).publish_state(opts_pr2[id(global_cfg_power_relay_h2)]);
-          auto& opts_si = id(cfg_siren).traits.get_options();
-          if (id(global_cfg_siren) < (int)opts_si.size()) id(cfg_siren).publish_state(opts_si[id(global_cfg_siren)]);
-
-      - logger.log: "Config restored from NVS."
-
-      # === Unsafe input timing numbers ===
-      - lambda: id(cfg_unsafe_1_arm_delay).publish_state(id(global_cfg_unsafe_1_arm_delay));
-      - lambda: id(cfg_unsafe_1_cooldown).publish_state(id(global_cfg_unsafe_1_cooldown));
-      - lambda: id(cfg_unsafe_2_arm_delay).publish_state(id(global_cfg_unsafe_2_arm_delay));
-      - lambda: id(cfg_unsafe_2_cooldown).publish_state(id(global_cfg_unsafe_2_cooldown));
-      - lambda: id(cfg_unsafe_3_arm_delay).publish_state(id(global_cfg_unsafe_3_arm_delay));
-      - lambda: id(cfg_unsafe_3_cooldown).publish_state(id(global_cfg_unsafe_3_cooldown));
-      - lambda: id(cfg_unsafe_4_arm_delay).publish_state(id(global_cfg_unsafe_4_arm_delay));
-      - lambda: id(cfg_unsafe_4_cooldown).publish_state(id(global_cfg_unsafe_4_cooldown));
-
-      # === Mount parked + unsafe input selects ===
-      - lambda: |-
-          auto& opts_mp = id(cfg_mount_parked).traits.get_options();
-          if (id(global_cfg_mount_parked) < (int)opts_mp.size()) id(cfg_mount_parked).publish_state(opts_mp[id(global_cfg_mount_parked)]);
-          auto& opts_u1 = id(cfg_unsafe_1).traits.get_options();
-          if (id(global_cfg_unsafe_1) < (int)opts_u1.size()) id(cfg_unsafe_1).publish_state(opts_u1[id(global_cfg_unsafe_1)]);
-          auto& opts_u2 = id(cfg_unsafe_2).traits.get_options();
-          if (id(global_cfg_unsafe_2) < (int)opts_u2.size()) id(cfg_unsafe_2).publish_state(opts_u2[id(global_cfg_unsafe_2)]);
-          auto& opts_u3 = id(cfg_unsafe_3).traits.get_options();
-          if (id(global_cfg_unsafe_3) < (int)opts_u3.size()) id(cfg_unsafe_3).publish_state(opts_u3[id(global_cfg_unsafe_3)]);
-          auto& opts_u4 = id(cfg_unsafe_4).traits.get_options();
-          if (id(global_cfg_unsafe_4) < (int)opts_u4.size()) id(cfg_unsafe_4).publish_state(opts_u4[id(global_cfg_unsafe_4)]);
-
-      # === hw_kincony_kc868_a8_pins.yaml special function selects ===
-      - lambda: |-
-          auto& opts_es = id(cfg_estop).traits.get_options();
-          if (id(global_cfg_estop) < (int)opts_es.size()) id(cfg_estop).publish_state(opts_es[id(global_cfg_estop)]);
-          auto& opts_wo = id(cfg_wall_open).traits.get_options();
-          if (id(global_cfg_wall_open) < (int)opts_wo.size()) id(cfg_wall_open).publish_state(opts_wo[id(global_cfg_wall_open)]);
-          auto& opts_wc = id(cfg_wall_close).traits.get_options();
-          if (id(global_cfg_wall_close) < (int)opts_wc.size()) id(cfg_wall_close).publish_state(opts_wc[id(global_cfg_wall_close)]);
-
-      # === Restore Input Polarity (NC) config switches from globals ===
-      - lambda: |-
-          if (id(global_cfg_input_0_nc)) id(cfg_input_0_nc).publish_state(true); else id(cfg_input_0_nc).publish_state(false);
-          if (id(global_cfg_input_1_nc)) id(cfg_input_1_nc).publish_state(true); else id(cfg_input_1_nc).publish_state(false);
-          if (id(global_cfg_input_2_nc)) id(cfg_input_2_nc).publish_state(true); else id(cfg_input_2_nc).publish_state(false);
-          if (id(global_cfg_input_3_nc)) id(cfg_input_3_nc).publish_state(true); else id(cfg_input_3_nc).publish_state(false);
-          if (id(global_cfg_input_4_nc)) id(cfg_input_4_nc).publish_state(true); else id(cfg_input_4_nc).publish_state(false);
-          if (id(global_cfg_input_5_nc)) id(cfg_input_5_nc).publish_state(true); else id(cfg_input_5_nc).publish_state(false);
-          if (id(global_cfg_input_6_nc)) id(cfg_input_6_nc).publish_state(true); else id(cfg_input_6_nc).publish_state(false);
-          if (id(global_cfg_input_7_nc)) id(cfg_input_7_nc).publish_state(true); else id(cfg_input_7_nc).publish_state(false);
-
-      # === Apply Aux Switch startup states ===
-      # Read directly from cfg_aux_switch_N_start_on switch state (restored by RESTORE_DEFAULT_OFF)
+      # Auxiliary switches with "Start ON" are switched on after boot
       - lambda: |-
           if (id(cfg_aux_switch_1_start_on).state) id(aux_switch_1).turn_on();
           if (id(cfg_aux_switch_2_start_on).state) id(aux_switch_2).turn_on();
@@ -155,11 +27,11 @@ esphome:
           if (id(cfg_aux_switch_7_start_on).state) id(aux_switch_7).turn_on();
           if (id(cfg_aux_switch_8_start_on).state) id(aux_switch_8).turn_on();
 
-      # === Validate Limit Switches Config ===
+      # Warn when no limit switch is configured
       - lambda: |-
-          bool has_limits = (id(cfg_limit_open).current_option() != "none" || 
+          bool has_limits = (id(cfg_limit_open).current_option() != "none" ||
                              id(cfg_limit_close).current_option() != "none" ||
-                             id(cfg_limit_open_2).current_option() != "none" || 
+                             id(cfg_limit_open_2).current_option() != "none" ||
                              id(cfg_limit_close_2).current_option() != "none");
           if (!has_limits) {
             ESP_LOGW("safety", "=========================================================");
@@ -192,7 +64,7 @@ web_server:
 logger:
   level: ${log_level}
 
-# Write globals to NVS flash 10s after a change (default: 60s).
+# Write changed settings (restore_value entities) to flash 10s after a change (default: 60s).
 # Without this, settings changed within 60s before a power cut are lost.
 preferences:
   flash_write_interval: "10s"

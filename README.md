@@ -23,7 +23,7 @@ Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
 ## Project Structure
 
 ```
-ha-roro-controller.yaml         # Entry point, NVS restore, package includes
+ha-roro-controller.yaml         # Entry point, package includes
 esphome-roro/
   core/
     config_common.yaml          # Hardware-independent settings (modes, timings, safety)
