@@ -128,7 +128,7 @@ script:
     mode: single
     then:
       - lambda: |-
-          std::string logic = id(cfg_limit_logic_open).current_option();
+          const int logic = roro_limit_logic_open;
           bool primary = id(logical_limit_open).state;
           bool aux = id(logical_limit_open_aux).state;
           id(combined_limit_open) = roro_limit(logic, id(cfg_limit_open).current_option() != "none",
@@ -141,7 +141,7 @@ script:
     mode: single
     then:
       - lambda: |-
-          std::string logic = id(cfg_limit_logic_close).current_option();
+          const int logic = roro_limit_logic_close;
           bool primary = id(logical_limit_close).state;
           bool aux = id(logical_limit_close_aux).state;
           id(combined_limit_close) = roro_limit(logic, id(cfg_limit_close).current_option() != "none",
@@ -154,7 +154,7 @@ script:
     mode: single
     then:
       - lambda: |-
-          std::string logic = id(cfg_limit_logic_open).current_option();
+          const int logic = roro_limit_logic_open;
           bool primary = id(logical_limit_open_2).state;
           bool aux = id(logical_limit_open_aux_2).state;
           id(combined_limit_open_2) = roro_limit(logic, id(cfg_limit_open_2).current_option() != "none",
@@ -167,7 +167,7 @@ script:
     mode: single
     then:
       - lambda: |-
-          std::string logic = id(cfg_limit_logic_close).current_option();
+          const int logic = roro_limit_logic_close;
           bool primary = id(logical_limit_close_2).state;
           bool aux = id(logical_limit_close_aux_2).state;
           id(combined_limit_close_2) = roro_limit(logic, id(cfg_limit_close_2).current_option() != "none",
@@ -232,9 +232,9 @@ script:
   # -------------------------------------------------------
   # START MOTORS: OPEN
   # Linear pass-through:
-  #   cfg_control_mode = dual_relay  -> relay ON
-  #   cfg_control_mode = *_impulse   -> impulse script
-  #   cfg_roof_mode = single         -> H2 skipped
+  #   drive = relay                  -> relay ON (compile time, roro-config.yaml)
+  #   drive = impulse                -> impulse script
+  #   roof_mode = single             -> H2 skipped
   #   cfg_motor_open_2 = "none"      -> logical_motor_open_2 routes to nothing
   #   cfg_stagger_delay = 0          -> delay(0) = instant
   # -------------------------------------------------------
@@ -244,7 +244,7 @@ script:
       # H1: start
       - if:
           condition:
-            lambda: 'return id(cfg_control_mode).current_option() == "dual_relay";'
+            lambda: 'return !roro_impulse;'
           then:
             - switch.turn_on: logical_power_h1
             - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
@@ -256,16 +256,16 @@ script:
                   lambda: 'return !id(impulse_open_h1).is_running();'
       # Stagger delay (0 for single/dual_sync = instant pass-through)
       - delay: !lambda |-
-          return (id(cfg_roof_mode).current_option() == "dual_stagger")
+          return roro_stagger
             ? (uint32_t)(id(cfg_stagger_delay).state * 1000) : 0;
       # H2: start (skipped entirely if single mode)
       - if:
           condition:
-            lambda: 'return id(cfg_roof_mode).current_option() != "single";'
+            lambda: 'return !roro_single;'
           then:
             - if:
                 condition:
-                  lambda: 'return id(cfg_control_mode).current_option() == "dual_relay";'
+                  lambda: 'return !roro_impulse;'
                 then:
                   - switch.turn_on: logical_power_h2
                   - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
@@ -286,7 +286,7 @@ script:
       # H1: start
       - if:
           condition:
-            lambda: 'return id(cfg_control_mode).current_option() == "dual_relay";'
+            lambda: 'return !roro_impulse;'
           then:
             - switch.turn_on: logical_power_h1
             - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
@@ -298,16 +298,16 @@ script:
                   lambda: 'return !id(impulse_close_h1).is_running();'
       # Stagger delay
       - delay: !lambda |-
-          return (id(cfg_roof_mode).current_option() == "dual_stagger")
+          return roro_stagger
             ? (uint32_t)(id(cfg_stagger_delay).state * 1000) : 0;
       # H2: start
       - if:
           condition:
-            lambda: 'return id(cfg_roof_mode).current_option() != "single";'
+            lambda: 'return !roro_single;'
           then:
             - if:
                 condition:
-                  lambda: 'return id(cfg_control_mode).current_option() == "dual_relay";'
+                  lambda: 'return !roro_impulse;'
                 then:
                   - switch.turn_on: logical_power_h2
                   - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
@@ -399,7 +399,7 @@ script:
             id(sequence_open_roof).stop();
             return;
           }
-          if (id(cfg_roof_mode).current_option() != "single") {
+          if (!roro_single) {
             bool has_limit_h2 = (id(cfg_limit_open_2).current_option() != "none")
                              || (id(cfg_limit_open_aux_2).current_option() != "none");
             bool has_travel_h2 = (id(cfg_travel_time_open_h2).state > 0);
@@ -454,26 +454,24 @@ script:
       - wait_until:
           condition:
             lambda: |-
-              std::string mode = id(cfg_roof_mode).current_option();
-              std::string logic = id(cfg_limit_logic_open).current_option();
+              const int logic = roro_limit_logic_open;
               bool p1 = id(logical_limit_open).state;
               bool a1 = id(logical_limit_open_aux).state;
               bool h1 = roro_limit(logic, id(cfg_limit_open).current_option() != "none",
                                      id(cfg_limit_open_aux).current_option() != "none", p1, a1);
-              if (mode == "single") return h1;
+              if (roro_single) return h1;
               bool p2 = id(logical_limit_open_2).state;
               bool a2 = id(logical_limit_open_aux_2).state;
               bool h2 = roro_limit(logic, id(cfg_limit_open_2).current_option() != "none",
                                      id(cfg_limit_open_aux_2).current_option() != "none", p2, a2);
               return h1 && h2;
           timeout: !lambda |-
-            std::string mode = id(cfg_roof_mode).current_option();
             float t_h1 = id(cfg_travel_time_open_h1).state;
-            if (mode == "single") return (uint32_t)(t_h1 * 1000);
+            if (roro_single) return (uint32_t)(t_h1 * 1000);
             float t_h2 = id(cfg_travel_time_open_h2).state;
             // In dual_stagger, the stagger delay already elapsed inside start_motors (step 5).
             // Remaining timeout from step 6: max(t_h1 - stagger, t_h2), minimum 5s.
-            float stagger = (mode == "dual_stagger") ? id(cfg_stagger_delay).state : 0.0f;
+            float stagger = (roro_stagger) ? id(cfg_stagger_delay).state : 0.0f;
             float remaining = std::max(t_h1 - stagger, t_h2);
             remaining = std::max(remaining, 5.0f);
             return (uint32_t)(remaining * 1000);
@@ -502,18 +500,17 @@ script:
 
       - lambda: |-
           id(roof_moving) = false;
-          std::string mode = id(cfg_roof_mode).current_option();
           bool has_limit_h1 = (id(cfg_limit_open).current_option() != "none")
                            || (id(cfg_limit_open_aux).current_option() != "none");
           bool has_limit_h2 = (id(cfg_limit_open_2).current_option() != "none")
                            || (id(cfg_limit_open_aux_2).current_option() != "none");
-          bool no_limits = (mode == "single") ? !has_limit_h1 : (!has_limit_h1 && !has_limit_h2);
+          bool no_limits = (roro_single) ? !has_limit_h1 : (!has_limit_h1 && !has_limit_h2);
           bool ok;
           if (no_limits) {
             ok = true;  // No limits configured: travel time expiry = success
           } else {
             ok = id(combined_limit_open);
-            if (mode != "single") ok = ok && id(combined_limit_open_2);
+            if (!roro_single) ok = ok && id(combined_limit_open_2);
           }
           if (ok) {
             id(set_roof_state).execute(RS_OPEN);
@@ -608,7 +605,7 @@ script:
             id(sequence_close_roof).stop();
             return;
           }
-          if (id(cfg_roof_mode).current_option() != "single") {
+          if (!roro_single) {
             bool has_limit_h2 = (id(cfg_limit_close_2).current_option() != "none")
                              || (id(cfg_limit_close_aux_2).current_option() != "none");
             bool has_travel_h2 = (id(cfg_travel_time_close_h2).state > 0);
@@ -658,26 +655,24 @@ script:
       - wait_until:
           condition:
             lambda: |-
-              std::string mode = id(cfg_roof_mode).current_option();
-              std::string logic = id(cfg_limit_logic_close).current_option();
+              const int logic = roro_limit_logic_close;
               bool p1 = id(logical_limit_close).state;
               bool a1 = id(logical_limit_close_aux).state;
               bool h1 = roro_limit(logic, id(cfg_limit_close).current_option() != "none",
                                      id(cfg_limit_close_aux).current_option() != "none", p1, a1);
-              if (mode == "single") return h1;
+              if (roro_single) return h1;
               bool p2 = id(logical_limit_close_2).state;
               bool a2 = id(logical_limit_close_aux_2).state;
               bool h2 = roro_limit(logic, id(cfg_limit_close_2).current_option() != "none",
                                      id(cfg_limit_close_aux_2).current_option() != "none", p2, a2);
               return h1 && h2;
           timeout: !lambda |-
-            std::string mode = id(cfg_roof_mode).current_option();
             float t_h1 = id(cfg_travel_time_close_h1).state;
-            if (mode == "single") return (uint32_t)(t_h1 * 1000);
+            if (roro_single) return (uint32_t)(t_h1 * 1000);
             float t_h2 = id(cfg_travel_time_close_h2).state;
             // In dual_stagger, the stagger delay already elapsed inside start_motors (step 5).
             // Remaining timeout from step 6: max(t_h1 - stagger, t_h2), minimum 5s.
-            float stagger = (mode == "dual_stagger") ? id(cfg_stagger_delay).state : 0.0f;
+            float stagger = (roro_stagger) ? id(cfg_stagger_delay).state : 0.0f;
             float remaining = std::max(t_h1 - stagger, t_h2);
             remaining = std::max(remaining, 5.0f);
             return (uint32_t)(remaining * 1000);
@@ -705,18 +700,17 @@ script:
 
       - lambda: |-
           id(roof_moving) = false;
-          std::string mode = id(cfg_roof_mode).current_option();
           bool has_limit_h1 = (id(cfg_limit_close).current_option() != "none")
                            || (id(cfg_limit_close_aux).current_option() != "none");
           bool has_limit_h2 = (id(cfg_limit_close_2).current_option() != "none")
                            || (id(cfg_limit_close_aux_2).current_option() != "none");
-          bool no_limits = (mode == "single") ? !has_limit_h1 : (!has_limit_h1 && !has_limit_h2);
+          bool no_limits = (roro_single) ? !has_limit_h1 : (!has_limit_h1 && !has_limit_h2);
           bool ok;
           if (no_limits) {
             ok = true;  // No limits configured: travel time expiry = success
           } else {
             ok = id(combined_limit_close);
-            if (mode != "single") ok = ok && id(combined_limit_close_2);
+            if (!roro_single) ok = ok && id(combined_limit_close_2);
           }
           if (ok) {
             id(set_roof_state).execute(RS_CLOSED);
@@ -954,7 +948,7 @@ cover:
       // In the dual modes both halves have to be at the limit (like at the end of a sequence).
       // The status follows the hardware: after a reboot (status still empty), after a stop,
       // after an aborted sequence or after the roof was moved by hand.
-      bool single = (id(cfg_roof_mode).current_option() == "single");
+      const bool single = roro_single;
       bool all_closed = id(combined_limit_close) && (single || id(combined_limit_close_2));
       bool all_open = id(combined_limit_open) && (single || id(combined_limit_open_2));
       if (all_closed) {
@@ -965,14 +959,13 @@ cover:
         if (st != RS_OPEN) id(set_roof_state).execute(RS_OPEN);
       } else {
         // 2. Logic check: Are hardware limits even configured?
-        std::string mode = id(cfg_roof_mode).current_option();
         bool h1_c_none = id(cfg_limit_close).current_option() == "none" && id(cfg_limit_close_aux).current_option() == "none";
         bool h1_o_none = id(cfg_limit_open).current_option() == "none" && id(cfg_limit_open_aux).current_option() == "none";
         bool h2_c_none = id(cfg_limit_close_2).current_option() == "none" && id(cfg_limit_close_aux_2).current_option() == "none";
         bool h2_o_none = id(cfg_limit_open_2).current_option() == "none" && id(cfg_limit_open_aux_2).current_option() == "none";
 
-        bool no_close_limits = (mode == "single") ? h1_c_none : (h1_c_none && h2_c_none);
-        bool no_open_limits  = (mode == "single") ? h1_o_none : (h1_o_none && h2_o_none);
+        bool no_close_limits = (roro_single) ? h1_c_none : (h1_c_none && h2_c_none);
+        bool no_open_limits  = (roro_single) ? h1_o_none : (h1_o_none && h2_o_none);
 
         // 3. Fallback to text status ONLY IF no hardware limits are configured for that direction
         if (st == RS_CLOSED && no_close_limits) next_pos = COVER_CLOSED;

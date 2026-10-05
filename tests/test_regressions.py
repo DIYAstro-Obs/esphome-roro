@@ -22,7 +22,6 @@ async def test_configuration_survives_a_reboot(roro):
 
     await roro.restart()
 
-    assert roro.value("select", "Roof Mode") == "single"
     assert roro.value("select", "Limit Open (Half 1)") == "phys_input_0"
     assert roro.value("select", "Motor Close (Half 1)") == "phys_relay_1"
     assert roro.value("select", "Unsafe Condition Action") == "auto_close"
@@ -42,8 +41,6 @@ DEFAULTS = {
     **{("number", f"Unsafe {n} Arm Delay"): 10 for n in range(1, 5)},
     **{("number", f"Unsafe {n} Cooldown"): 60 for n in range(1, 5)},
     ("select", "Watchdog: Unknown State Policy"): "treat_as_open",
-    ("select", "Roof Mode"): "single",
-    ("select", "Motor Control Mode"): "dual_relay",
 }
 
 

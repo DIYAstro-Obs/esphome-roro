@@ -23,12 +23,19 @@ Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
 ## Project Structure
 
 ```
-ha-roro-controller.yaml         # Entry point, package includes
+ha-roro-controller.yaml         # Entry point: ESP32, API, web interface, OTA, package list
 esphome-roro/
+  config/
+    roro-config.yaml            # THE file to edit: device, board, network, roof mode, drive, limit logic
+    checks.yaml, checks/        # Wrong values in roro-config.yaml stop with a message that names the problem
   core/
-    config_common.yaml          # Hardware-independent settings (modes, timings, safety)
+    boot.yaml                   # Device name, compile-time constants (build flags), boot actions
+    config_common.yaml          # Hardware-independent settings (timings, policies, safety switches)
     io_routing.yaml             # Virtual interface, input routing, unsafe input logic
-    logic_observatory.yaml      # Roof control sequences and cover entity
+    logic_observatory.yaml      # Roof control sequences, watchdog and cover entity
+    drive_relay.yaml            # Drive module: motor relays (drive: relay)
+    drive_impulse.yaml          # Drive module: impulse / garage door drive (drive: impulse)
+    roro_state.h, roro_config.h, roro_limits.h   # C++ helpers (roof state enum, constants, limit logic)
   network/
     ethernet_kincony_kc868_a8.yaml  # Ethernet (default)
     wifi.yaml                       # WiFi (alternative)
@@ -167,12 +174,28 @@ The switches `Motor Open (Half 1)`, `Motor Close (Half 1)` and, for a dual roof,
 
 ## Configuration
 
-All settings are configurable via Home Assistant UI under the device's **Configuration** section.
-All values are persisted to NVS flash and survive power cycles.
+There are two kinds of settings:
+
+* **`esphome-roro/config/roro-config.yaml`** holds what is fixed for an installation: device name, board, network, roof mode, drive and the limit switch logic. They are compiled into the firmware, so changing one means flashing the device again (ESPHome dashboard: Install). A wrong value stops `esphome config` / Install with an error that names the problem (`CONFIG_ERROR_...`).
+* **Home Assistant**, under the device's **Configuration** section: everything else (which relay and input is used for what, timings, unsafe action and so on). All values are stored in flash and survive power cycles.
+
+### `roro-config.yaml`
+
+| Key | Values | Description |
+|-----|--------|-------------|
+| `name` | text | Device name (`<name>.local`, name in ESPHome and Home Assistant) |
+| `log_level` | `DEBUG` `INFO` `WARN` | Log level (`WARN` for production) |
+| `hardware` | `kincony_kc868_a8` | Board: `esphome-roro/hardware/hw_<hardware>.yaml` and `..._pins.yaml` |
+| `network` | `ethernet` `wifi` | Network (see "Network") |
+| `ina219` | `true` `false` | INA219 current sensor on the I2C bus |
+| `debounce_limit_ms` | time | Debounce of the inputs (default `50ms`) |
+| `roof_mode` | `single` `dual_sync` `dual_stagger` | See below |
+| `drive` | `relay` `impulse` | See below |
+| `limit_logic_open`, `limit_logic_close` | `primary` `aux` `or` `and` | See "Limit Switch Logic" |
 
 ---
 
-### Roof Mode (`cfg_roof_mode`)
+### Roof Mode (`roof_mode`)
 
 | Option | Description |
 |--------|-------------|
@@ -182,15 +205,16 @@ All values are persisted to NVS flash and survive power cycles.
 
 ---
 
-### Motor Control Mode (`cfg_control_mode`)
+### Drive (`drive`)
 
 | Option | Description |
 |--------|-------------|
-| `dual_relay` | Standard H-bridge: two relays control direction (open/close). Motor runs until limit or travel time. |
-| `single_impulse` | Garage door style: one relay fires a short pulse to toggle direction. |
-| `dual_impulse` | Garage door style: separate relays for open and close impulse. |
+| `relay` | Standard H-bridge: two relays control direction (open/close). Motor runs until limit or travel time. |
+| `impulse` | Garage door style: a short relay pulse starts the drive, it then runs by itself. With separate relays for open and close the drive is a pair drive, with the **same relay** for open and close a toggle drive. |
 
-**Impulse drives.** The firmware treats `single_impulse` and `dual_impulse` alike: it only distinguishes "relay" from "impulse". What makes a drive a toggle drive is the mapping: assign the same relay to `cfg_motor_open` and `cfg_motor_close` (for each half). A movement is started like this: power relay on (if assigned), wait `cfg_power_relay_delay`, relay pulse of `cfg_impulse_duration`, power relay off. The drive is expected to run on by itself; the controller then waits for the limit switch or the travel time. With two halves the second pulse follows the first one (`dual_sync`) or after the stagger delay (`dual_stagger`).
+(Earlier versions had `single_impulse` and `dual_impulse`. The firmware never told them apart; the relay assignment decides.)
+
+**Impulse drives.** What makes a drive a toggle drive is the mapping: assign the same relay to `Motor Open` and `Motor Close` (for each half). A movement is started like this: power relay on (if assigned), wait `cfg_power_relay_delay`, relay pulse of `cfg_impulse_duration`, power relay off. The drive is expected to run on by itself; the controller then waits for the limit switch or the travel time. With two halves the second pulse follows the first one (`dual_sync`) or after the stagger delay (`dual_stagger`).
 
 **Stopping an impulse drive.** Switching a relay off does not stop a drive that runs on after its pulse, so `Stop` and the E-STOP send a **stop pulse** on the relay of the running direction (with power relay and delay as at the start). The same stop pulse is sent first when you request the opposite direction while the roof moves, so a toggle drive reverses with two pulses (stop, then start) and a pair drive does not keep running during the warning time. No pulse is sent when the half already stands on its limit switch, when it was not started yet (stagger delay) or after a travel-time timeout (`Limit Not Reached`): a toggle drive would start again on a pulse, and the real drive state is unknown after a timeout.
 
@@ -332,14 +356,7 @@ Designed for **KinCony KC868-A8**:
 
 ## Network
 
-The controller uses Ethernet by default (KinCony KC868-A8, DHCP). To use WiFi instead, switch the network package in `ha-roro-controller.yaml`:
-
-```yaml
-#network: !include esphome-roro/network/ethernet_kincony_kc868_a8.yaml
-network: !include esphome-roro/network/wifi.yaml
-```
-
-Also enable `feature_sysmon_wifi` in `ha-roro-controller.yaml` (WiFi signal and IP diagnostics) and set `wifi_ssid` and `wifi_password` in your `secrets.yaml`. Ethernet and WiFi cannot be active at the same time (ESPHome rejects the configuration), so include exactly one network package.
+The controller uses Ethernet by default (KinCony KC868-A8, DHCP). To use WiFi instead, set `network: wifi` in `esphome-roro/config/roro-config.yaml` and add `wifi_ssid` and `wifi_password` to your `secrets.yaml`. The WiFi signal and IP diagnostics are included automatically. Ethernet and WiFi cannot be active at the same time (ESPHome rejects the configuration), the setting selects exactly one.
 
 For a fixed IP address, either reserve one in your router or enable the commented `manual_ip` block in the network file and add `static_ip`, `gateway` and `subnet` to your `secrets.yaml`.
 
@@ -353,7 +370,7 @@ The API encryption key and the web interface login are not part of the repositor
 | `web_username` | User name for the built-in web interface |
 | `web_password` | Password for the built-in web interface |
 
-(`wifi_ssid` and `wifi_password` are only needed with `esphome-roro/network/wifi.yaml`, `static_ip`, `gateway` and `subnet` only with `manual_ip`; see "Network".)
+(`wifi_ssid` and `wifi_password` are only needed with `network: wifi`, `static_ip`, `gateway` and `subnet` only with `manual_ip`; see "Network".)
 
 **Two places need these keys:**
 

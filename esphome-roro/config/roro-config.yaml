@@ -1,0 +1,21 @@
+# =========================================================
+# ROOF CONTROLLER CONFIGURATION
+#
+# Edit this file, then flash the device again (ESPHome dashboard: Install).
+# One flat list of keys. The wiring (which relay / input is used for what) is still chosen in
+# Home Assistant for now; timings, unsafe action, siren and so on are always set in Home Assistant.
+# =========================================================
+
+# --- device ---
+name: ha-roro-controller
+log_level: DEBUG              # DEBUG | INFO | WARN (WARN for production)
+hardware: kincony_kc868_a8    # board: esphome-roro/hardware/hw_<hardware>.yaml (+ hw_<hardware>_pins.yaml)
+network: ethernet             # ethernet | wifi (wifi needs wifi_ssid / wifi_password in secrets.yaml)
+ina219: false                 # INA219 current sensor on the I2C bus: true | false
+debounce_limit_ms: 50ms       # debounce of the inputs
+
+# --- roof ---
+roof_mode: single             # single | dual_sync | dual_stagger
+drive: relay                  # relay | impulse (an impulse drive toggles when open and close use the same relay)
+limit_logic_open: primary     # primary | aux | or | and
+limit_logic_close: primary    # a limit switch that is not assigned does not take part in the logic

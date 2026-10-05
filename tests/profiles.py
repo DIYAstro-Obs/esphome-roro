@@ -1,8 +1,8 @@
 """Installation profiles the tests run against.
 
-With the current runtime-configured firmware one simulation binary serves every profile: a
-profile is applied through the cfg_* entities (the same ones Home Assistant uses). After the
-planned move to a compile-time roro-config.yaml each profile becomes its own build.
+Roof mode, drive and limit logic are compile-time settings (esphome-roro/config/roro-config.yaml), so
+every combination is its own simulation build (`Profile.build`); apply_profile starts the matching
+program and then applies the rest of the installation through the entities Home Assistant uses.
 
 Wiring convention of the simulated hardware (see tests/sim/build_sim.py):
   relays 0/1 = H1 open/close, 2/3 = H2 open/close, 4/5 = power relay H1/H2
@@ -19,7 +19,8 @@ SIM_DRIVE = {"dual_relay": "relay", "dual_impulse": "impulse_pair", "single_impu
 class Profile:
     id: str
     roof_mode: str  # single | dual_sync | dual_stagger
-    control_mode: str = "dual_relay"  # dual_relay | single_impulse | dual_impulse
+    control_mode: str = "dual_relay"  # dual_relay | single_impulse (toggle) | dual_impulse (pair)
+    limit_logic: str = "primary"  # primary | aux | or | and (open and close)
 
     @property
     def halves(self) -> int:
@@ -28,6 +29,16 @@ class Profile:
     @property
     def impulse(self) -> bool:
         return self.control_mode != "dual_relay"
+
+    @property
+    def drive(self) -> str:
+        """The compile-time drive of the firmware: relay | impulse (a toggle drive is a mapping)."""
+        return "impulse" if self.impulse else "relay"
+
+    @property
+    def build(self) -> tuple:
+        """Everything that is compiled in: (roof_mode, drive, limit_logic)."""
+        return (self.roof_mode, self.drive, self.limit_logic)
 
     @property
     def toggle(self) -> bool:
@@ -64,6 +75,17 @@ IMPULSE_PROFILES = [
 
 ALL_PROFILES = DUAL_RELAY_PROFILES + IMPULSE_PROFILES
 
+# limit logic variants (aux switches); the logic is compiled in
+LOGIC_PROFILES = [
+    Profile(f"{roof}-{logic}", roof, "dual_relay", logic)
+    for roof in ("single", "dual_sync")
+    for logic in ("aux", "or", "and")
+]
+
+# every build the tests need (compiled once, in parallel, at the start of a test session)
+BUILDS = sorted({p.build for p in ALL_PROFILES + LOGIC_PROFILES})
+DEFAULT_BUILD = ("single", "relay", "primary")
+
 
 async def apply_profile(
     r,
@@ -83,6 +105,8 @@ async def apply_profile(
                        inputs are left unmapped, the roof model drives those inputs instead)
     nc_limits=True     the limit switches are wired normally closed (inputs 0..3, with aux 4..7)
     """
+    await r.use(profile)  # the program with this roof mode, drive and limit logic compiled in
+
     # Test-friendly timing. The firmware defaults are production values (5 s warning, 60 s travel
     # time, 10 s unsafe arming delay, 60 s cooldown) and would make every scenario slow.
     await r.number("Warning Delay", 0)
@@ -103,9 +127,6 @@ async def apply_profile(
     # the simulated drive type and, for impulse drives, a drive that needs its power relay
     await r.select("Sim Drive", profile.sim_drive)
     await r.switch("Sim Needs Power", profile.impulse)
-
-    await r.select("Roof Mode", profile.roof_mode)
-    await r.select("Motor Control Mode", profile.control_mode)
 
     if nc_limits:
         await r.switch("Sim Limits NC", True)

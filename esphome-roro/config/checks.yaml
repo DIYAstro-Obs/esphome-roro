@@ -1,0 +1,9 @@
+# Checks of roro-config.yaml. A wrong value includes a file that does not exist; its name tells what is
+# wrong ("Error including file ... CONFIG_ERROR_...") when ESPHome validates or compiles the configuration.
+# (paths in a package file are relative to this file)
+packages:
+  check_roof_mode: !include checks/${'ok' if roof_mode in ['single', 'dual_sync', 'dual_stagger'] else 'CONFIG_ERROR_roof_mode_must_be_single_or_dual_sync_or_dual_stagger'}.yaml
+  check_drive: !include checks/${'ok' if drive in ['relay', 'impulse'] else 'CONFIG_ERROR_drive_must_be_relay_or_impulse'}.yaml
+  check_limit_logic_open: !include checks/${'ok' if limit_logic_open in ['primary', 'aux', 'or', 'and'] else 'CONFIG_ERROR_limit_logic_open_must_be_primary_or_aux_or_or_or_and'}.yaml
+  check_limit_logic_close: !include checks/${'ok' if limit_logic_close in ['primary', 'aux', 'or', 'and'] else 'CONFIG_ERROR_limit_logic_close_must_be_primary_or_aux_or_or_or_and'}.yaml
+  check_network: !include checks/${'ok' if network in ['ethernet', 'wifi'] else 'CONFIG_ERROR_network_must_be_ethernet_or_wifi'}.yaml

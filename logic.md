@@ -128,7 +128,7 @@ flowchart TD
 
 ### Timeout-Berechnung (Step 6 — OPEN)
 
-| `cfg_roof_mode` | Timeout für Step 6 |
+| `roof_mode` | Timeout für Step 6 |
 |---|---|
 | `single` | `travel_time_open_h1` |
 | `dual_sync` | `max(t_h1, t_h2)`, mind. 5 s |
@@ -193,14 +193,14 @@ flowchart TD
 ```mermaid
 flowchart TD
     START(["start_motors_open"])
-    CM{"cfg_control_mode?"}
+    CM{"drive?"}
     DR_H1["logical_power_h1 ON\ndelay: power_on_delay × 1000 ms\nlogical_motor_open ON"]
     IMP_H1["impulse_open_h1 ausführen\nwarte bis abgeschlossen"]
-    STAG{"cfg_roof_mode ==\ndual_stagger?"}
+    STAG{"roof_mode ==\ndual_stagger?"}
     DELAY["delay: stagger_delay × 1000 ms"]
-    H2CHECK{"cfg_roof_mode ==\nsingle?"}
+    H2CHECK{"roof_mode ==\nsingle?"}
     DONE1(["fertig\n(H2 übersprungen)"])
-    CM2{"cfg_control_mode?"}
+    CM2{"drive?"}
     DR_H2["logical_power_h2 ON\ndelay: power_on_delay × 1000 ms\nlogical_motor_open_2 ON"]
     IMP_H2["impulse_open_h2 ausführen\nwarte bis abgeschlossen"]
     DONE2(["fertig"])
@@ -295,20 +295,20 @@ Die Logik selbst unterscheidet nicht zwischen den beiden Impulse-Modi — das is
 
 ```mermaid
 flowchart LR
-    subgraph single ["cfg_roof_mode = single"]
+    subgraph single ["roof_mode = single"]
         s1["H1 Motor starten"]
         s2["Warte auf H1-Limit\nTimeout: t_h1"]
         s1 --> s2
     end
 
-    subgraph dual_sync ["cfg_roof_mode = dual_sync"]
+    subgraph dual_sync ["roof_mode = dual_sync"]
         d1["H1 Motor starten"]
         d2["H2 Motor starten\n(sofort)"]
         d3["Warte auf H1 UND H2 Limit\nTimeout: max(t_h1, t_h2), mind. 5s"]
         d1 --> d2 --> d3
     end
 
-    subgraph dual_stagger ["cfg_roof_mode = dual_stagger"]
+    subgraph dual_stagger ["roof_mode = dual_stagger"]
         t1["H1 Motor starten"]
         t2["delay: stagger_delay s"]
         t3["H2 Motor starten"]
@@ -327,7 +327,7 @@ Läuft in STEP 4 (vor Motor-Start), STEP 8 (nach Motor-Stop) und kontinuierlich 
 flowchart LR
     P["logical_limit_open\n(primary)"]
     A["logical_limit_open_aux\n(aux)"]
-    LOGIC{"cfg_limit_logic_open"}
+    LOGIC{"limit_logic_open"}
     OUT1["combined_limit_open\n= primary"]
     OUT2["combined_limit_open\n= aux"]
     OUT3["combined_limit_open\n= primary OR aux"]
@@ -550,7 +550,7 @@ flowchart TD
 
 ## Konfigurationsmatrix: Unterstützte Kombinationen
 
-| `cfg_roof_mode` | `cfg_control_mode` | H1 Relais | H2 Relais | Impulse | Power Relay |
+| `roof_mode` | `drive` | H1 Relais | H2 Relais | Impulse | Power Relay |
 |---|---|---|---|---|---|
 | single | dual_relay | open + close | — | — | optional |
 | single | single_impulse | toggle (open=close) | — | ja | optional |

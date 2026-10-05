@@ -29,21 +29,21 @@ environment in `~/.cache/roro-venv` and never copies `secrets.yaml` or `*.secret
 **Linux / WSL directly:** `python3 tests/run_checks.py [--tests-only|--firmware-only] [pytest args]`,
 or manually: `pip install -r tests/requirements.txt && python -m pytest`.
 
-The simulation uses port 6053, run only one pytest process at a time.
+The simulation uses port 6053, run only one pytest process at a time. The first run compiles one build per configuration (about a dozen, at most `RORO_BUILD_JOBS` = 4 in parallel because each compile needs a gigabyte or two); later runs reuse the cached builds.
 
 ## Layout
 
 | File | Purpose |
 |------|---------|
-| `sim/build_sim.py` | Generates the simulation project (hardware layer + roof model) into `.sim-build/` |
+| `sim/build_sim.py` | Generates one simulation project per configuration (roro-config.yaml + hardware layer + roof model) into `.sim-build/<roof_mode>-<drive>-<limit_logic>/` |
 | `roro.py` | Test client: process start/restart, entity access, waiting, relay interlock check |
-| `profiles.py` | Installation profiles (roof mode, drive mode) applied through the `cfg_*` entities |
+| `profiles.py` | Installation profiles: roof mode, drive and limit logic select the compiled build (`Profile.build`); the rest (wiring, timings) is applied through the entities |
 | `test_roof_motion.py` | Regular behaviour: open/close, stagger, stop, E-STOP, unsafe, auto-close, wall button |
 | `test_functions.py` | Warning delay and siren, aux switches, unsafe inputs (arming, cooldown, channels, all actions), mount parked, wall buttons |
 | `test_limits.py` | Limit logic (primary/aux/or/and), dead primary switch, NC limit switches, no limit switches, a jammed half |
 | `test_impulse_modes.py` | Impulse drives (pulse length, power relay order, toggle vs. pair, jam, reversing, stop) |
 | `test_regressions.py` | Regression tests for the bugs found in the review (status after aborts and reboots, NC inputs) |
-| `ci/` | Dummy secrets and build variants for the firmware compile (CI and local) |
+| `ci/` | Dummy secrets for the firmware compile (CI and local; the network variant is `esphome -s network wifi ...`) |
 | `run_checks.py` | Local runner (started by `scripts/check.ps1`): firmware compile + tests in WSL |
 
 Simulated wiring (relays 0/1 = H1 open/close, 2/3 = H2; inputs 0/1 = H1 limits open/close, 2/3 = H2,

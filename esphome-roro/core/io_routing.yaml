@@ -1263,14 +1263,14 @@ interval:
           // Update combined limit globals so cover entity always has fresh values
           // Using result variables directly to avoid stale .state reads
           {
-            std::string log_o = id(cfg_limit_logic_open).current_option();
+            const int log_o = roro_limit_logic_open;
             id(combined_limit_open) = roro_limit(log_o, id(cfg_limit_open).current_option() != "none",
                                               id(cfg_limit_open_aux).current_option() != "none", o1, oa1);
 
             id(combined_limit_open_2) = roro_limit(log_o, id(cfg_limit_open_2).current_option() != "none",
                                               id(cfg_limit_open_aux_2).current_option() != "none", o2, oa2);
 
-            std::string log_c = id(cfg_limit_logic_close).current_option();
+            const int log_c = roro_limit_logic_close;
             id(combined_limit_close) = roro_limit(log_c, id(cfg_limit_close).current_option() != "none",
                                               id(cfg_limit_close_aux).current_option() != "none", c1, ca1);
 

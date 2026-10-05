@@ -2,6 +2,7 @@
 import asyncio
 import os
 import re
+import shutil
 import signal
 import time
 
@@ -21,8 +22,10 @@ INTERLOCKED_RELAYS = ((0, 1), (2, 3))
 
 
 class Roro:
-    def __init__(self, program: str, workdir):
-        self.program = program
+    def __init__(self, programs: dict, default_build: tuple, workdir):
+        self.programs = programs  # build (roof_mode, drive, limit_logic) -> compiled program
+        self.build = default_build
+        self.program = programs[default_build]
         self.workdir = workdir
         self.proc = None
         self.client = None
@@ -90,6 +93,18 @@ class Roro:
         if self._log:
             self._log.close()
             self._log = None
+
+    async def use(self, profile):
+        """Run the program that has the roof mode, drive and limit logic of `profile` compiled in."""
+        if profile.build == self.build:
+            return
+        await self.stop()
+        shutil.rmtree(self.workdir / "prefs", ignore_errors=True)  # a different device: no stored settings
+        self.build = profile.build
+        self.program = self.programs[self.build]
+        self.events.clear()
+        self._relay_on.clear()
+        await self.start()
 
     async def restart(self, **extra_env):
         """Reboot the controller; persisted configuration is kept, RORO_SIM_POS may preset the roof."""

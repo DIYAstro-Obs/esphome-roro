@@ -37,7 +37,7 @@ KEEP = {".esphome", ".sim-build", "logs"}
 # never mirrored: caches, local secrets, planning notes
 IGNORE = shutil.ignore_patterns(
     ".git", ".esphome", ".sim-build", "__pycache__", ".pytest_cache", "secrets.yaml", "*.secrets",
-    "ci-*.yaml", "memory-bank", "plans",
+    "memory-bank", "plans",
 )
 
 APT_HINT = "sudo apt install build-essential python3-venv python3-pip"
@@ -107,12 +107,12 @@ def check_firmware(py: pathlib.Path, variant: str) -> bool:
     work = WORK / ("fw-" + variant)
     mirror(work)
     shutil.copy(work / "tests" / "ci" / "secrets.ci.yaml", work / "secrets.yaml")
-    entry = "ci-" + variant + ".yaml"
-    if not run_logged("make variant " + variant, [str(py), "tests/ci/make_variant.py", variant], work):
+    entry = "ha-roro-controller.yaml"
+    # the network variant is a command line substitution: it overrides `network:` of roro-config.yaml
+    esphome = [str(py), "-m", "esphome", "-s", "network", variant]
+    if not run_logged("esphome config " + variant, esphome + ["config", entry], work):
         return False
-    if not run_logged("esphome config " + variant, [str(py), "-m", "esphome", "config", entry], work):
-        return False
-    return run_logged("esphome compile " + variant, [str(py), "-m", "esphome", "compile", entry], work)
+    return run_logged("esphome compile " + variant, esphome + ["compile", entry], work)
 
 
 def check_tests(py: pathlib.Path, pytest_args) -> "tuple[bool, str]":

@@ -23,12 +23,11 @@ jobs:
           path: ~/.platformio
           key: platformio-${{ runner.os }}-${{ hashFiles('tests/requirements.txt') }}
       - run: pip install "esphome>=2026.9.0,<2027"
-      - name: Dummy secrets and variant
-        run: |
-          cp tests/ci/secrets.ci.yaml secrets.yaml
-          python tests/ci/make_variant.py ${{ matrix.variant }}
-      - run: esphome config ci-${{ matrix.variant }}.yaml
-      - run: esphome compile ci-${{ matrix.variant }}.yaml
+      - name: Dummy secrets
+        run: cp tests/ci/secrets.ci.yaml secrets.yaml
+      # the network variant overrides `network:` of esphome-roro/config/roro-config.yaml
+      - run: esphome -s network ${{ matrix.variant }} config ha-roro-controller.yaml
+      - run: esphome -s network ${{ matrix.variant }} compile ha-roro-controller.yaml
 
   simulation:
     name: Simulation tests

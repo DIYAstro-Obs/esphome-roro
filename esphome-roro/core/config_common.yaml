@@ -6,12 +6,6 @@
 # Every setting below is a template entity with restore_value: it keeps its value over reboots
 # (stored in flash by ESPHome) and starts with initial_value / initial_option on a new device.
 
-# C++ helpers used by the lambdas (paths are relative to the main YAML file)
-esphome:
-  includes:
-    - esphome-roro/core/roro_limits.h
-    - esphome-roro/core/roro_state.h
-
 # --- 1. ROOF OPERATION MODE, DRIVE, LIMIT SWITCH LOGIC, POLICIES ---
 select:
   - id: cfg_unsafe_action
@@ -24,59 +18,6 @@ select:
       - "prevent_open"
       - "auto_close"
       - "prevent_and_close"
-    optimistic: true
-    restore_value: true
-
-  - id: cfg_roof_mode
-    platform: template
-    name: "Roof Mode"
-    icon: "mdi:home-roof"
-    entity_category: config
-    options:
-      - "single"         # One roof half
-      - "dual_sync"      # Two halves, simultaneous
-      - "dual_stagger"   # Two halves, time-delayed
-    optimistic: true
-    restore_value: true
-
-  # Motor Control Mode
-  - id: cfg_control_mode
-    platform: template
-    name: "Motor Control Mode"
-    icon: "mdi:car-electric"
-    entity_category: config
-    options:
-      - "dual_relay"     # Standard: 2 relays for direction (H-bridge)
-      - "single_impulse"  # Garage: 1 relay impulse toggles direction
-      - "dual_impulse"   # Garage: 2 relay impulses for open/close
-    optimistic: true
-    restore_value: true
-
-  # Logic for OPEN limit switches
-  - id: cfg_limit_logic_open
-    platform: template
-    name: "Open Limit Logic"
-    icon: "mdi:arrow-up-circle-outline"
-    entity_category: config
-    options:
-      - "primary"   # Only primary switch matters (default)
-      - "aux"       # Only auxiliary switch matters
-      - "or"        # Either switch activates
-      - "and"       # Both switches must activate (redundancy)
-    optimistic: true
-    restore_value: true
-
-  # Logic for CLOSE limit switches
-  - id: cfg_limit_logic_close
-    platform: template
-    name: "Close Limit Logic"
-    icon: "mdi:arrow-down-circle-outline"
-    entity_category: config
-    options:
-      - "primary"   # Only primary switch matters (default)
-      - "aux"       # Only auxiliary switch matters
-      - "or"        # Either switch activates
-      - "and"       # Both switches must activate (redundancy)
     optimistic: true
     restore_value: true
 

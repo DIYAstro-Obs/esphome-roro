@@ -1,0 +1,52 @@
+# =========================================================
+# BOOT: device name, compile-time configuration and the two boot actions
+#
+# The build flags turn the values of esphome-roro/config/roro-config.yaml into constants for the C++
+# lambdas (core/roro_config.h), so the logic never asks at runtime which mode is configured.
+# =========================================================
+esphome:
+  name: ${name}
+  # Encrypted OTA (ota: encryption) needs ESPHome 2026.9.0 or newer
+  min_version: "2026.9.0"
+  includes:
+    - esphome-roro/core/roro_config.h
+    - esphome-roro/core/roro_limits.h
+    - esphome-roro/core/roro_state.h
+  platformio_options:
+    build_flags:
+      - -DRORO_ROOF_MODE=${['single', 'dual_sync', 'dual_stagger'].index(roof_mode)}
+      - -DRORO_DRIVE_IMPULSE=${1 if drive == 'impulse' else 0}
+      - -DRORO_LIMIT_LOGIC_OPEN=${['primary', 'aux', 'or', 'and'].index(limit_logic_open)}
+      - -DRORO_LIMIT_LOGIC_CLOSE=${['primary', 'aux', 'or', 'and'].index(limit_logic_close)}
+  # Settings (selects, numbers, switches with restore_value) restore themselves; only these two
+  # things have to happen once the whole configuration is up.
+  # A list: other packages (the simulation hardware) add their own on_boot automation, and a single
+  # on_boot block of a later package would replace this one (including its priority).
+  on_boot:
+    - priority: -100
+      then:
+        # Auxiliary switches with "Start ON" are switched on after boot
+        - lambda: |-
+            if (id(cfg_aux_switch_1_start_on).state) id(aux_switch_1).turn_on();
+            if (id(cfg_aux_switch_2_start_on).state) id(aux_switch_2).turn_on();
+            if (id(cfg_aux_switch_3_start_on).state) id(aux_switch_3).turn_on();
+            if (id(cfg_aux_switch_4_start_on).state) id(aux_switch_4).turn_on();
+            if (id(cfg_aux_switch_5_start_on).state) id(aux_switch_5).turn_on();
+            if (id(cfg_aux_switch_6_start_on).state) id(aux_switch_6).turn_on();
+            if (id(cfg_aux_switch_7_start_on).state) id(aux_switch_7).turn_on();
+            if (id(cfg_aux_switch_8_start_on).state) id(aux_switch_8).turn_on();
+
+        # Warn when no limit switch is configured
+        - lambda: |-
+            bool has_limits = (id(cfg_limit_open).current_option() != "none" ||
+                               id(cfg_limit_close).current_option() != "none" ||
+                               id(cfg_limit_open_2).current_option() != "none" ||
+                               id(cfg_limit_close_2).current_option() != "none");
+            if (!has_limits) {
+              ESP_LOGW("safety", "=========================================================");
+              ESP_LOGW("safety", "WARNING: No limit switches configured!");
+              ESP_LOGW("safety", "State recovery after power outage is IMPOSSIBLE.");
+              ESP_LOGW("safety", "Auto-Close during rain/unsafe conditions WILL NOT trigger");
+              ESP_LOGW("safety", "after a reboot since the roof state is 'Unknown'!");
+              ESP_LOGW("safety", "=========================================================");
+            }

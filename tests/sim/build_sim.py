@@ -5,7 +5,10 @@ the PCF8574 inputs/relays become template entities and a small roof model moves 
 the motor relays are switched. The cfg_* selects are taken verbatim from the real pins file, so
 they cannot drift from the firmware.
 
-Usage: python tests/sim/build_sim.py <output_dir>
+One project per configuration: roof mode, drive and limit logic are compile-time settings in
+esphome-roro/config/roro-config.yaml, so every combination the tests need is its own build.
+
+Usage: python tests/sim/build_sim.py <output_dir> [roof_mode [drive [limit_logic]]]
 """
 import pathlib
 import re
@@ -172,18 +175,18 @@ def hw_sim_yaml(select_part: str) -> str:
     return f"""{HW_SIM_HEADER}
 esphome:
   on_boot:
-    priority: 800
-    then:
-      # RORO_SIM_POS=0..1 lets a test restart the program with the roof already open;
-      # RORO_SIM_POS_H2 overrides the position of the second half
-      - lambda: |-
-          const char *p = getenv("RORO_SIM_POS");
-          if (p != nullptr) {{
-            id(sim_pos_h1) = atof(p);
-            id(sim_pos_h2) = atof(p);
-          }}
-          const char *p2 = getenv("RORO_SIM_POS_H2");
-          if (p2 != nullptr) id(sim_pos_h2) = atof(p2);
+    - priority: 800
+      then:
+        # RORO_SIM_POS=0..1 lets a test restart the program with the roof already open;
+        # RORO_SIM_POS_H2 overrides the position of the second half
+        - lambda: |-
+            const char *p = getenv("RORO_SIM_POS");
+            if (p != nullptr) {{
+              id(sim_pos_h1) = atof(p);
+              id(sim_pos_h2) = atof(p);
+            }}
+            const char *p2 = getenv("RORO_SIM_POS_H2");
+            if (p2 != nullptr) id(sim_pos_h2) = atof(p2);
 
 globals:
   - id: sim_pos_h1
@@ -271,12 +274,32 @@ sensor:
 {select_part}"""
 
 
-def build(out: pathlib.Path) -> None:
+def sim_config(roof_mode: str, drive: str, limit_logic: str) -> str:
+    """The flat roro-config.yaml of a simulation build (the same keys a user edits)."""
+    return f"""name: {DEVICE}
+log_level: DEBUG
+hardware: sim
+network: ethernet
+ina219: false
+debounce_limit_ms: 50ms
+roof_mode: {roof_mode}
+drive: {drive}
+limit_logic_open: {limit_logic}
+limit_logic_close: {limit_logic}
+sim_travel_s: "{TRAVEL_S}"
+"""
+
+
+def build(out: pathlib.Path, roof_mode: str = "single", drive: str = "relay", limit_logic: str = "primary") -> None:
+    """Write a complete simulation project for one configuration into `out` (keeps out/.esphome)."""
     out.mkdir(parents=True, exist_ok=True)
     # keep out/.esphome (build cache); regenerate everything else
     shutil.rmtree(out / "esphome-roro", ignore_errors=True)
     shutil.copytree(
         REPO / "esphome-roro", out / "esphome-roro", ignore=shutil.ignore_patterns("__pycache__")
+    )
+    (out / "esphome-roro/config/roro-config.yaml").write_text(
+        sim_config(roof_mode, drive, limit_logic), encoding="utf-8"
     )
 
     pins = (REPO / "esphome-roro/hardware/hw_kincony_kc868_a8_pins.yaml").read_text(encoding="utf-8")
@@ -287,12 +310,9 @@ def build(out: pathlib.Path) -> None:
     assert count == 1, "select: block not found in the pins file"
     (out / "esphome-roro/hardware/hw_sim.yaml").write_text(hw_sim_yaml(select_part), encoding="utf-8")
 
-    # reuse substitutions + esphome: block (incl. on_boot) of the real entry file
-    main = (REPO / "ha-roro-controller.yaml").read_text(encoding="utf-8")
-    head = main[: main.index("esp32:")]
-    head = head.replace('name: "ha-roro-controller"', f'name: "{DEVICE}"')
-    head = head.replace('log_level: "DEBUG"', f'log_level: "DEBUG"\n  sim_travel_s: "{TRAVEL_S}"')
-    entry = head + """host:
+    entry = """substitutions: !include esphome-roro/config/roro-config.yaml
+
+host:
 
 api:
 
@@ -305,6 +325,8 @@ preferences:
   flash_write_interval: "1s"
 
 packages:
+  checks: !include esphome-roro/config/checks.yaml
+  boot: !include esphome-roro/core/boot.yaml
   config_common: !include esphome-roro/core/config_common.yaml
   hw_sim: !include esphome-roro/hardware/hw_sim.yaml
   io_routing: !include esphome-roro/core/io_routing.yaml
@@ -314,7 +336,7 @@ packages:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) < 2:
         sys.exit(__doc__)
-    build(pathlib.Path(sys.argv[1]))
+    build(pathlib.Path(sys.argv[1]), *sys.argv[2:5])
     print("written to", sys.argv[1])

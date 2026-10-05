@@ -4,6 +4,7 @@ switches and a jam of a single roof half.
 In the simulation the aux limit switches trigger before the end of the travel (open at 60 %, close at 40 %,
 see tests/sim/build_sim.py), so the position where the roof stops shows which switch ended the movement.
 """
+import dataclasses
 import time
 
 import pytest
@@ -25,6 +26,11 @@ def all_relays_off(r) -> bool:
     return not any(r.relay(n) for n in range(8))
 
 
+def with_logic(profile: Profile, logic: str) -> Profile:
+    """The same installation with another limit logic (compiled in, so another build)."""
+    return dataclasses.replace(profile, id=f"{profile.id}-{logic}", limit_logic=logic)
+
+
 # --- limit logic: primary / aux / or / and -------------------------------------------------
 @pytest.mark.parametrize("profile", [SINGLE_ROOF, DUAL_SYNC], ids=lambda p: p.id)
 @pytest.mark.parametrize(
@@ -32,9 +38,8 @@ def all_relays_off(r) -> bool:
     [("primary", False), ("aux", True), ("or", True), ("and", False)],
 )
 async def test_limit_logic_decides_where_the_roof_stops(roro, profile, logic, ends_on_aux):
+    profile = with_logic(profile, logic)
     await apply_profile(roro, profile, aux_limits=True)
-    await roro.select("Open Limit Logic", logic)
-    await roro.select("Close Limit Logic", logic)
 
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
@@ -57,9 +62,7 @@ async def test_limit_logic_decides_where_the_roof_stops(roro, profile, logic, en
 
 
 async def test_or_logic_keeps_working_when_the_primary_switch_is_dead(roro):
-    await apply_profile(roro, SINGLE_ROOF, aux_limits=True)
-    await roro.select("Open Limit Logic", "or")
-    await roro.select("Close Limit Logic", "or")
+    await apply_profile(roro, with_logic(SINGLE_ROOF, "or"), aux_limits=True)
     await roro.switch("Sim Primary Dead", True)
 
     roro.cover_open()
@@ -84,9 +87,8 @@ async def test_a_dead_primary_switch_is_reported_with_primary_logic(roro):
 async def test_an_unmapped_aux_switch_does_not_take_part(roro, profile, logic):
     """With only the primary switches mapped they decide, whatever the logic says (and/aux used to end
     every movement with 'Limit Not Reached')."""
+    profile = with_logic(profile, logic)
     await apply_profile(roro, profile)
-    await roro.select("Open Limit Logic", logic)
-    await roro.select("Close Limit Logic", logic)
 
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)

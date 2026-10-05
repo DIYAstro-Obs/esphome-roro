@@ -1,46 +1,11 @@
-substitutions:
-  name: "ha-roro-controller"
-
-  # === Debounce Timings ===
-  debounce_limit_ms: "50ms"
-
-  # === Logging ===
-  log_level: "DEBUG"  # Für Produktion: WARN
-
-esphome:
-  name: ${name}
-  # Encrypted OTA (ota: encryption) needs ESPHome 2026.9.0 or newer
-  min_version: "2026.9.0"
-  # Settings (selects, numbers, switches with restore_value) restore themselves; only these two
-  # things have to happen once the whole configuration is up.
-  on_boot:
-    priority: -100
-    then:
-      # Auxiliary switches with "Start ON" are switched on after boot
-      - lambda: |-
-          if (id(cfg_aux_switch_1_start_on).state) id(aux_switch_1).turn_on();
-          if (id(cfg_aux_switch_2_start_on).state) id(aux_switch_2).turn_on();
-          if (id(cfg_aux_switch_3_start_on).state) id(aux_switch_3).turn_on();
-          if (id(cfg_aux_switch_4_start_on).state) id(aux_switch_4).turn_on();
-          if (id(cfg_aux_switch_5_start_on).state) id(aux_switch_5).turn_on();
-          if (id(cfg_aux_switch_6_start_on).state) id(aux_switch_6).turn_on();
-          if (id(cfg_aux_switch_7_start_on).state) id(aux_switch_7).turn_on();
-          if (id(cfg_aux_switch_8_start_on).state) id(aux_switch_8).turn_on();
-
-      # Warn when no limit switch is configured
-      - lambda: |-
-          bool has_limits = (id(cfg_limit_open).current_option() != "none" ||
-                             id(cfg_limit_close).current_option() != "none" ||
-                             id(cfg_limit_open_2).current_option() != "none" ||
-                             id(cfg_limit_close_2).current_option() != "none");
-          if (!has_limits) {
-            ESP_LOGW("safety", "=========================================================");
-            ESP_LOGW("safety", "WARNING: No limit switches configured!");
-            ESP_LOGW("safety", "State recovery after power outage is IMPOSSIBLE.");
-            ESP_LOGW("safety", "Auto-Close during rain/unsafe conditions WILL NOT trigger");
-            ESP_LOGW("safety", "after a reboot since the roof state is 'Unknown'!");
-            ESP_LOGW("safety", "=========================================================");
-          }
+# =========================================================
+# HA-RoRo-Controller - entry point
+#
+# The installation is configured in ONE file: esphome-roro/config/roro-config.yaml
+# (device name, board, network, roof mode, drive, limit switch logic).
+# This file only holds what every installation needs: ESP32, API, web interface, OTA and the package list.
+# =========================================================
+substitutions: !include esphome-roro/config/roro-config.yaml
 
 esp32:
   board: esp32dev
@@ -71,7 +36,7 @@ preferences:
 
 # === OTA UPDATE CONFIGURATION ===
 # Explicit OTA configuration for Over-The-Air updates
-# Uses mDNS/Auto-Discovery (ha-roro-controller.local)
+# Uses mDNS/Auto-Discovery (<name>.local)
 # "encryption:" encrypts the firmware transfer and authenticates the uploader with
 # the same key as the native API (api_encryption_key), so no separate OTA password.
 ota:
@@ -84,47 +49,32 @@ ota:
 
 
 # =========================================================
-# MODULAR PACKAGE SYSTEM
+# PACKAGES (what is included follows from roro-config.yaml)
 # =========================================================
 packages:
-  # 1. GLOBAL CONFIGURATION (Hardware-independent)
-  # Contains: roof_mode, timeouts, safety settings, limit logic
+  # Wrong values in roro-config.yaml stop here with a message that names the problem
+  checks: !include esphome-roro/config/checks.yaml
+
+  # Device name, compile-time constants, boot actions
+  boot: !include esphome-roro/core/boot.yaml
+
+  # Hardware-independent settings (timings, policies, safety switches)
   config_common: !include esphome-roro/core/config_common.yaml
 
-  # 2. SELECT HARDWARE BOARD (Uncomment exactly one)
-  # Each hardware file includes physical I/O + virtual interface
-  board: !include esphome-roro/hardware/hw_kincony_kc868_a8.yaml
+  # Board: I2C expanders, physical inputs and relays (exactly one)
+  board: !include esphome-roro/hardware/hw_${hardware}.yaml
+  hw_pins: !include esphome-roro/hardware/hw_${hardware}_pins.yaml
 
-  # 2b. NETWORK (Uncomment exactly one — Ethernet and WiFi cannot be combined)
-  # WiFi additionally needs feature_sysmon_wifi below and wifi_ssid/wifi_password in secrets.yaml
-  network: !include esphome-roro/network/ethernet_kincony_kc868_a8.yaml
-  #network: !include esphome-roro/network/wifi.yaml
+  # Network: Ethernet (board specific) or WiFi. ESPHome does not allow both.
+  network: !include esphome-roro/network/${'ethernet_' + hardware if network == 'ethernet' else 'wifi'}.yaml
 
-  # 3. HARDWARE PINS (Physical I/O only)
-  hw_pins: !include esphome-roro/hardware/hw_kincony_kc868_a8_pins.yaml
-
-  # 3b. BOARD-AGNOSTIC ROUTING (globals + virtual interface + aux logic)
+  # Board-agnostic routing (virtual interface, unsafe inputs, aux switches)
   io_routing: !include esphome-roro/core/io_routing.yaml
 
-  # 3. SELECT OPTIONAL FEATURES (Hardware-dependent)
-  
-  # I2C Current Sensor (INA219) — enable if hardware is present
-  #feature_current: !include esphome-roro/features/ina219_real.yaml
-
-  # System Monitor (board-agnostic)
+  # Optional features
   feature_sysmon: !include esphome-roro/features/system_monitor.yaml
-  # WiFi signal + IP (only when esphome-roro/network/wifi.yaml is used — keep disabled with Ethernet)
-  #feature_sysmon_wifi: !include esphome-roro/features/system_monitor_wifi.yaml
+  feature_sysmon_wifi: !include esphome-roro/features/${'system_monitor_wifi' if network == 'wifi' else 'none'}.yaml
+  feature_current: !include esphome-roro/features/${'ina219_real' if ina219 else 'none'}.yaml
 
-  # 4. CORE LOGIC (Do not modify!)
-  # Contains: sequences, cover entity, status management
+  # Core logic: sequences, cover entity, state
   logic: !include esphome-roro/core/logic_observatory.yaml
-
-# =========================================================
-# NOTES:
-# - All roof control uses logical_* entities (virtual interface)
-# - Physical I/O mapping is done in esphome-roro/hardware/*.yaml files
-# - Configure via Home Assistant UI:
-#   - config_common: roof_mode, timeouts, safety
-#   - hw_config: which inputs/outputs to use
-# =========================================================
