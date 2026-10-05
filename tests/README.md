@@ -39,6 +39,7 @@ The simulation uses port 6053, run only one pytest process at a time.
 | `roro.py` | Test client: process start/restart, entity access, waiting, relay interlock check |
 | `profiles.py` | Installation profiles (roof mode, drive mode) applied through the `cfg_*` entities |
 | `test_roof_motion.py` | Regular behaviour: open/close, stagger, stop, E-STOP, unsafe, auto-close, wall button |
+| `test_functions.py` | Warning delay and siren, aux switches, unsafe inputs (arming, cooldown, channels, all actions), mount parked, wall buttons |
 | `test_limits.py` | Limit logic (primary/aux/or/and), dead primary switch, NC limit switches, no limit switches, a jammed half |
 | `test_impulse_modes.py` | Impulse drives (pulse length, power relay order, toggle vs. pair, jam, reversing, stop) |
 | `test_regressions.py` | Regression tests for the bugs found in the review (status after aborts and reboots, NC inputs) |
@@ -71,9 +72,9 @@ the suite stays green, and once the bug is fixed the test fails with `XPASS(stri
 
 ## Not covered yet
 
-Siren and warning delay, aux switches (relay mapping, start state), unsafe arming delay and cooldown, several
-unsafe inputs, the remaining unsafe actions, mount-parked variants and the wall button for closing have no
-scenarios yet (planned block 3).
+The three planned coverage blocks (impulse drives, limit switches, functions) are done. Not tested: the
+INA219 current sensor and the system monitor (`features/`), the network variants beyond compiling them, the web
+interface and the OTA paths, and everything that needs real hardware (PCF8574 polarity, wiring, relays).
 
 ## Findings
 
@@ -84,7 +85,15 @@ behaviour changes (then the marker goes). Open:
 * Limit logic `and` (or `aux`) with an unmapped aux limit switch can never succeed: every movement ends with
   `Limit Not Reached` (`test_and_logic_without_an_aux_switch`).
 
+Behaviour that is documented as it is today but still waits for a decision (regular tests, no `xfail`):
+
+* `Require Mount Parked` also blocks the automatic close: in rain the roof stays open while the mount is not
+  parked, the watchdog retries every 5 s (`test_rain_does_not_close_the_roof_over_an_unparked_mount`).
+
 Resolved:
 
 * An impulse drive that keeps running after its pulse was not stopped by `Stop` or the E-STOP; a toggle drive
   could not reverse an opening roof. Both are handled by the stop pulse (`impulse_stop_h1/h2`).
+* The watchdog interfered with a running sequence in its pre-check and warning phase (visible with the default
+  policy `treat_as_open`), left the status on `CLOSING` when its close was refused and lost its own alarm
+  `Auto-Close: Unsafe!`. The unsafe sensors started as "unknown" instead of "off".

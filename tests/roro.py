@@ -146,6 +146,28 @@ class Roro:
                 return t
         return None
 
+    def status_history(self, after: float = 0.0):
+        """Observatory Status values published after `after`, consecutive duplicates removed."""
+        history = []
+        for t, domain, n, value in self.events:
+            if t >= after and domain == "text_sensor" and n == "Observatory Status":
+                if not history or history[-1] != value:
+                    history.append(value)
+        return history
+
+    def ever(self, domain: str, name: str, value, after: float = 0.0) -> bool:
+        """Whether an entity reported `value` at any time after `after`."""
+        return any(
+            t >= after and d == domain and n == name and v == value for t, d, n, v in self.events
+        )
+
+    def when(self, domain: str, name: str, value, after: float = 0.0):
+        """Monotonic time of the first report of `value` after `after`, or None."""
+        for t, d, n, v in self.events:
+            if t >= after and d == domain and n == name and v == value:
+                return t
+        return None
+
     def pulses(self, name: str, after: float = 0.0):
         """(on, off) times of the on/off cycles of a switch after `after`; off is None while it is on."""
         result = []

@@ -359,12 +359,12 @@ stateDiagram-v2
 flowchart TD
     TICK(["Alle 5 Sekunden"])
     A1{"cfg_unsafe_action ==\nauto_close ODER\nprevent_and_close?"}
-    A2{"roof_moving == true?"}
+    A2{"roof_moving == true ODER\nstatus = Pre-Check... / Warning...\n/ Opening... / Closing...?"}
     A3{"status?"}
     A4{"cfg_unknown_policy ==\ntreat_as_open?"}
     UCHK{"any unsafe_input_1..4\n== armed?"}
     SKIP(["überspringen"])
-    AUTOCLOSE(["sequence_close_roof ausführen\nalarm = Auto-Close: Unsafe!"])
+    AUTOCLOSE(["sequence_close_roof ausführen\nDanach alarm = Auto-Close: Unsafe!\n(nur wenn die Sequenz keinen Fehler-Alarm gesetzt hat)"])
 
     TICK --> A1
     A1 -->|nein| SKIP

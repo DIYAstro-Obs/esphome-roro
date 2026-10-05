@@ -155,11 +155,10 @@ The device reports the roof through the cover `Observatory Roof` and two text se
 | `OPEN` / `CLOSED` | Roof is on the open / close limit switch (dual modes: both halves). Without limit switches the end of a successful travel sets it. |
 | `INTERMEDIATE` | Roof is on no limit switch: stopped halfway, moved by hand, or unknown after a reboot without limit switches. |
 | `Pre-Check...`, `Warning...`, `Opening...`, `Closing...` | A sequence is running. |
-| `CLOSING` | The auto-close watchdog has started a close. |
 | `STOPPED` | Transient after a stop, E-STOP or error; the controller turns it into `INTERMEDIATE` or, on a limit switch, into `OPEN` / `CLOSED`. |
 
 - **With limit switches the status follows the hardware**, also after a reboot, after a stop at the end of the travel, after an aborted sequence or when the roof was moved by hand. The buttons `Override: Mark Roof as OPEN/CLOSED` therefore only matter without limit switches (see "Operating without Limit Switches").
-- **An aborted sequence gives the previous status back.** The reason is in `Alarm Status`: `ERROR: Unsafe Condition!`, `ERROR: Mount Not Parked!`, `ERROR: No Limit + No Travel Time!`, `E-STOP ACTIVE`; a limit that is not reached in time gives `ERROR: Limit Not Reached!`. `Auto-Close: Unsafe!` marks an automatic close, `WARNING: Roof drifted from ... limit!` a roof that left a limit switch while idle.
+- **An aborted sequence gives the previous status back.** The reason is in `Alarm Status`: `ERROR: Unsafe Condition!`, `ERROR: Mount Not Parked!`, `ERROR: No Limit + No Travel Time!`, `E-STOP ACTIVE`; a limit that is not reached in time gives `ERROR: Limit Not Reached!`. `Auto-Close: Unsafe!` marks an automatic close (the watchdog does not interfere with a running sequence, including its pre-check and warning phase; a close it starts shows the normal sequence statuses), `WARNING: Roof drifted from ... limit!` a roof that left a limit switch while idle.
 - **E-STOP** (`cfg_estop`): stops all motors, locks the roof and shows `E-STOP ACTIVE`. While locked, open and close requests are refused until `Reset E-STOP Lockout` is pressed. The reset only works once the E-STOP input is inactive again (button released, NC loop closed); otherwise it is refused and `Alarm Status` shows `E-STOP ACTIVE: release the E-STOP first`. The lock is not stored: after a reboot it is cleared, but an E-STOP input that is still active at boot triggers again. The input follows its NC/NO setting (see "Input Polarity"), so a wire break in an NC loop triggers the E-STOP.
 
 ### Manual override

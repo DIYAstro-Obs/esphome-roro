@@ -904,11 +904,13 @@ interval:
           std::string action = id(cfg_unsafe_action).current_option();
           if (action != "auto_close" && action != "prevent_and_close") return;
 
-          // Don't interfere with a running sequence
+          // Don't interfere with a running sequence. roof_moving only covers the travel itself;
+          // a sequence is also active in its pre-check and warning phase.
           if (id(roof_moving)) return;
+          std::string st = id(status_observatory).state;
+          if (st == "Pre-Check..." || st == "Warning..." || st == "Opening..." || st == "Closing...") return;
 
           // Evaluate if roof should be closed according to policy
-          std::string st = id(status_observatory).state;
           std::string policy = id(cfg_unknown_policy).current_option();
           bool should_close = false;
 
@@ -930,9 +932,11 @@ interval:
 
           // All conditions met: trigger auto-close
           ESP_LOGW("watchdog", "Unsafe condition detected while OPEN — triggering auto-close");
-          id(alarm_observatory).publish_state("Auto-Close: Unsafe!");
-          id(status_observatory).publish_state("CLOSING");
+          // The close sequence publishes its own statuses (and clears the alarm when it starts), so
+          // the reason is published afterwards, unless the sequence aborted with an error alarm
+          // (E-STOP lock, mount not parked, ...), which must stay visible.
           id(sequence_close_roof).execute();
+          if (id(alarm_observatory).state == "CLEAR") id(alarm_observatory).publish_state("Auto-Close: Unsafe!");
 
 # --- 5. COVER ENTITY ---
 # Exposes the roof to Home Assistant as a garage door cover.

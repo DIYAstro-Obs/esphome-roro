@@ -1553,6 +1553,8 @@ interval:
               esphome::template_::TemplateBinarySensor* sensor
             ) {
               bool raw = eval(sel, i0,i1,i2,i3,i4,i5,i6,i7);
+              // report "not armed" from the start instead of "unknown" until the first arming
+              if (!sensor->has_state()) sensor->publish_state(false);
               bool currently_armed = sensor->state;
               if (!currently_armed) {
                 if (raw) {
