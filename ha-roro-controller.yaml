@@ -185,16 +185,18 @@ api:
 web_server:
   port: 80
   auth:
+    # digest: the browser sends a hash instead of the password itself (basic is cleartext)
+    type: digest
     username: !secret web_username
     password: !secret web_password
 
 logger:
   level: ${log_level}
 
-# Write globals to NVS flash immediately on change (default: ~60s delay)
+# Write globals to NVS flash 10s after a change (default: 60s).
 # Without this, settings changed within 60s before a power cut are lost.
 preferences:
-  flash_write_interval: "0s"
+  flash_write_interval: "10s"
 
 # === OTA UPDATE CONFIGURATION ===
 # Explicit OTA configuration for Over-The-Air updates
@@ -205,8 +207,8 @@ ota:
   - platform: esphome
     encryption:
   # Web upload (file form in the web interface) is the emergency fallback only. It is
-  # protected by the web_server login (HTTP Basic auth, sent in cleartext), not by
-  # api_encryption_key. Use the ESPHome dashboard for regular updates.
+  # protected by the web_server login (digest auth), not by api_encryption_key, and the
+  # uploaded firmware itself is not encrypted. Use the ESPHome dashboard for regular updates.
   - platform: web_server
 
 
