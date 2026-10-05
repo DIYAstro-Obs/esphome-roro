@@ -37,6 +37,9 @@ esphome-roro/
     ina219_real.yaml            # INA219 current sensor (optional)
     system_monitor.yaml         # ESP32 diagnostics (heap, uptime, reset reason)
     system_monitor_wifi.yaml    # WiFi diagnostics (optional, WiFi boards only)
+tests/                          # Simulation tests (see Tests)
+scripts/                        # deploy.ps1, build.ps1, check.ps1 (WSL checks)
+.github/workflows/ci.yml        # CI: firmware compile + simulation tests
 ```
 
 Everything except the entry point lives in `esphome-roro/`. On Home Assistant all ESPHome devices share `/config/esphome/`, so the generic folder names (`core`, `hardware`, ...) are kept out of the top level to avoid clashes with other devices.
@@ -342,7 +345,7 @@ OTA updates are encrypted with the same `api_encryption_key` (`ota: encryption:`
 - **Your PC** (for `esphome config`, `scripts/build.ps1`): ESPHome 2026.9 needs a recent Python (3.13 or newer). `build.ps1` uses `py -3`; update with `py -3 -m pip install -U esphome`.
 - **First update of an existing device:** a device that still runs firmware older than 2026.9.0 cannot accept encrypted OTA yet. If the upload fails, first install once with a temporary `password:` instead of `encryption:` (add it to the `ota:` block), then switch back to `encryption:` for the next update. A device without an OTA password (as in earlier versions of this project) should accept the first encrypted update directly.
 
-**Web upload (emergency fallback):** the web interface also has a firmware upload form (`ota: platform: web_server`). It is meant as a last resort only. It is protected by `web_username` / `web_password` (HTTP Basic auth, sent in cleartext), not by the encryption key, so use a strong, unique `web_password` and keep the device reachable only from your home network. Remove `- platform: web_server` from the `ota:` block in `ha-roro-controller.yaml` if you do not want this path.
+**Web upload (emergency fallback):** the web interface also has a firmware upload form (`ota: platform: web_server`). It is meant as a last resort only. It is protected by `web_username` / `web_password` (HTTP digest auth: the password is not sent in cleartext, but the uploaded firmware is not encrypted), not by the encryption key, so use a strong, unique `web_password` and keep the device reachable only from your home network. Remove `- platform: web_server` from the `ota:` block in `ha-roro-controller.yaml` if you do not want this path.
 
 ## Deployment
 
@@ -362,6 +365,10 @@ Run `.\scripts\deploy.ps1 -DryRun` first: it prints the target (`user@host:port`
 1. Once: add the three keys to `/config/esphome/secrets.yaml` on Home Assistant (see "Secrets").
 2. `.\scripts\deploy.ps1` copies the project to Home Assistant.
 3. In the ESPHome dashboard, click "Install" on `ha-roro-controller`.
+
+## Tests
+
+The roof logic is tested without hardware: a simulated roof runs the unchanged core logic on the ESPHome `host` platform, and the tests drive it through the native API (open/close for every roof mode, stagger, stop, E-STOP, unsafe inputs, auto-close, wall button, persisted configuration). Known bugs are kept as `xfail` tests. The simulation needs Linux, so on Windows run `.\scripts\check.ps1` (WSL): it compiles the firmware for the Ethernet and WiFi variants and runs the tests. It is started by hand only, the deploy scripts never run it. The same checks can be started manually on GitHub (Actions tab, workflow "CI", "Run workflow"); they never run automatically. See [tests/README.md](tests/README.md).
 
 ## Web Interface
 

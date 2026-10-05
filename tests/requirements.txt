@@ -1,0 +1,4 @@
+esphome>=2026.9.0,<2027
+aioesphomeapi
+pytest>=8
+pytest-asyncio>=1.0

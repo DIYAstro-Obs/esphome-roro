@@ -30,3 +30,9 @@ secrets.yaml
 # OS specific
 .DS_Store
 Thumbs.db
+
+# Simulation tests
+/.sim-build/
+__pycache__/
+.pytest_cache/
+/ci-*.yaml

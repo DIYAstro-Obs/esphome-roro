@@ -1,0 +1,219 @@
+"""Test client for the simulated roof controller (ESPHome host platform program + native API)."""
+import asyncio
+import os
+import re
+import signal
+import time
+
+import aioesphomeapi
+
+PORT = 6053
+
+
+def _domain(cls_name: str, suffix: str) -> str:
+    """BinarySensorInfo -> binary_sensor, SelectState -> select."""
+    base = cls_name[: -len(suffix)]
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", base).lower()
+
+
+# relay pairs of one roof half that must never be on at the same time (H-bridge short circuit)
+INTERLOCKED_RELAYS = ((0, 1), (2, 3))
+
+
+class Roro:
+    def __init__(self, program: str, workdir):
+        self.program = program
+        self.workdir = workdir
+        self.proc = None
+        self.client = None
+        self.infos: dict[tuple[str, str], object] = {}  # (domain, name) -> entity info
+        self.states: dict[tuple[str, int], object] = {}  # (domain, key) -> last state
+        self.events: list[tuple[float, str, str, object]] = []  # (t, domain, name, value)
+        self.violations: list[str] = []
+        self._by_key: dict[tuple[str, int], str] = {}
+        self._relay_on: dict[int, bool] = {}
+        self._unsub = None
+        self._log = None
+
+    # ---- process / connection ------------------------------------------------------------
+    async def start(self, **extra_env):
+        env = dict(os.environ)
+        env["ESPHOME_PREFDIR"] = str(self.workdir / "prefs")
+        env.update({k: str(v) for k, v in extra_env.items()})
+        (self.workdir / "prefs").mkdir(exist_ok=True)
+        self._log = open(self.workdir / "program.log", "ab")
+        self.proc = await asyncio.create_subprocess_exec(
+            self.program, env=env, stdout=self._log, stderr=asyncio.subprocess.STDOUT
+        )
+        self.client = aioesphomeapi.APIClient("127.0.0.1", PORT, None)
+        last = None
+        for _ in range(100):
+            if self.proc.returncode is not None:
+                raise RuntimeError(f"simulation exited early (code {self.proc.returncode})\n{self.log_tail()}")
+            try:
+                await self.client.connect(login=True)
+                break
+            except Exception as exc:  # program not listening yet
+                last = exc
+                await asyncio.sleep(0.1)
+        else:
+            raise RuntimeError(f"cannot connect to simulation: {last}\n{self.log_tail()}")
+
+        entities, _ = await self.client.list_entities_services()
+        self.infos.clear()
+        self._by_key.clear()
+        self.states.clear()
+        for info in entities:
+            domain = _domain(type(info).__name__, "Info")
+            self.infos[(domain, info.name)] = info
+            self._by_key[(domain, info.key)] = info.name
+        self._unsub = self.client.subscribe_states(self._on_state)
+        await asyncio.sleep(1.0)  # let the initial states arrive
+
+    async def stop(self):
+        if self._unsub:
+            self._unsub()
+            self._unsub = None
+        if self.client:
+            try:
+                await self.client.disconnect()
+            except Exception:
+                pass
+            self.client = None
+        if self.proc and self.proc.returncode is None:
+            self.proc.send_signal(signal.SIGTERM)
+            try:
+                await asyncio.wait_for(self.proc.wait(), 5)
+            except asyncio.TimeoutError:
+                self.proc.kill()
+                await self.proc.wait()
+        if self._log:
+            self._log.close()
+            self._log = None
+
+    async def restart(self, **extra_env):
+        """Reboot the controller; persisted configuration is kept, RORO_SIM_POS may preset the roof."""
+        await asyncio.sleep(1.5)  # preferences are written 1 s after a change
+        await self.stop()
+        await self.start(**extra_env)
+
+    def log_tail(self, lines: int = 40) -> str:
+        try:
+            text = (self.workdir / "program.log").read_text(errors="replace")
+        except OSError:
+            return ""
+        return "\n".join(re.sub(r"\x1b\[[0-9;]*m", "", line) for line in text.splitlines()[-lines:])
+
+    # ---- state ---------------------------------------------------------------------------
+    def _on_state(self, state):
+        domain = _domain(type(state).__name__, "State")
+        name = self._by_key.get((domain, state.key))
+        self.states[(domain, state.key)] = state
+        if name is None:
+            return
+        value = state if domain == "cover" else getattr(state, "state", None)
+        self.events.append((time.monotonic(), domain, name, value))
+        m = re.fullmatch(r"Hardware Relay (\d)", name)
+        if domain == "switch" and m:
+            self._relay_on[int(m.group(1))] = bool(value)
+            for a, b in INTERLOCKED_RELAYS:
+                if self._relay_on.get(a) and self._relay_on.get(b):
+                    self.violations.append(f"relays {a} and {b} on at the same time")
+
+    def value(self, domain: str, name: str):
+        info = self.infos[(domain, name)]
+        state = self.states.get((domain, info.key))
+        if state is None or getattr(state, "missing_state", False):
+            return None
+        return state if domain == "cover" else state.state
+
+    def status(self):
+        return self.value("text_sensor", "Observatory Status")
+
+    def alarm(self):
+        return self.value("text_sensor", "Alarm Status")
+
+    def relay(self, n: int) -> bool:
+        return bool(self.value("switch", f"Hardware Relay {n}"))
+
+    def position(self, half: int) -> float:
+        return float(self.value("sensor", f"Sim Position H{half}") or 0.0)
+
+    def first_on(self, name: str, after: float = 0.0):
+        """Monotonic time of the first switch-on event of a switch after `after`, or None."""
+        for t, domain, n, value in self.events:
+            if t >= after and domain == "switch" and n == name and value is True:
+                return t
+        return None
+
+    async def wait_for(self, domain, name, predicate, timeout=15.0, what=""):
+        deadline = time.monotonic() + timeout
+        while True:
+            current = self.value(domain, name)
+            if predicate(current):
+                return current
+            if time.monotonic() > deadline:
+                raise AssertionError(
+                    f"timeout after {timeout}s waiting for {what or name}; {name} = {current!r}\n"
+                    f"status={self.status()!r} alarm={self.alarm()!r}\n--- program log ---\n{self.log_tail()}"
+                )
+            await asyncio.sleep(0.05)
+
+    async def wait_status(self, expected, timeout=15.0):
+        return await self.wait_for(
+            "text_sensor", "Observatory Status", lambda v: v == expected, timeout, f"status {expected!r}"
+        )
+
+    async def wait_stopped(self, timeout=5.0):
+        """Roof halted outside a limit. "STOPPED" is only transient: the cover logic replaces it with
+        "INTERMEDIATE" as soon as it runs, so both count (waiting for exactly one is a race)."""
+        return await self.wait_for(
+            "text_sensor",
+            "Observatory Status",
+            lambda v: v in ("STOPPED", "INTERMEDIATE"),
+            timeout,
+            "stopped roof (STOPPED or INTERMEDIATE)",
+        )
+
+    async def wait_alarm(self, expected, timeout=15.0):
+        return await self.wait_for(
+            "text_sensor", "Alarm Status", lambda v: v == expected, timeout, f"alarm {expected!r}"
+        )
+
+    async def settle(self, seconds: float):
+        await asyncio.sleep(seconds)
+
+    # ---- commands ------------------------------------------------------------------------
+    def _key(self, domain, name):
+        try:
+            return self.infos[(domain, name)].key
+        except KeyError:
+            raise KeyError(f"no {domain} named {name!r}") from None
+
+    async def select(self, name, option):
+        self.client.select_command(self._key("select", name), option)
+        await self.wait_for("select", name, lambda v: v == option, 3.0, f"select {name}={option}")
+
+    async def number(self, name, value):
+        self.client.number_command(self._key("number", name), float(value))
+        await self.wait_for("number", name, lambda v: v is not None and abs(v - value) < 1e-6, 3.0, f"number {name}={value}")
+
+    async def switch(self, name, on: bool):
+        self.client.switch_command(self._key("switch", name), on)
+        await self.wait_for("switch", name, lambda v: v is on, 3.0, f"switch {name}={on}")
+
+    async def press(self, name):
+        self.client.button_command(self._key("button", name))
+        await asyncio.sleep(0.2)
+
+    def cover_open(self):
+        self.client.cover_command(self._key("cover", "Observatory Roof"), position=1.0)
+
+    def cover_close(self):
+        self.client.cover_command(self._key("cover", "Observatory Roof"), position=0.0)
+
+    def cover_stop(self):
+        self.client.cover_command(self._key("cover", "Observatory Roof"), stop=True)
+
+    async def sim_input(self, n: int, on: bool):
+        await self.switch(f"Sim Input {n}", on)

@@ -1,0 +1,157 @@
+"""Behaviour of the roof sequences against the simulated roof (drive mode dual_relay).
+
+Every test runs against a freshly booted controller. The `roro` fixture also fails a test when
+both relays of one roof half were ever on at the same time.
+"""
+import time
+
+import pytest
+
+from profiles import DUAL_RELAY_PROFILES, Profile, apply_profile
+
+pytestmark = pytest.mark.slow
+
+SINGLE = Profile("single", "single")
+STAGGER = Profile("dual_stagger", "dual_stagger")
+
+
+def all_relays_off(r) -> bool:
+    return not any(r.relay(n) for n in range(8))
+
+
+@pytest.mark.parametrize("profile", DUAL_RELAY_PROFILES, ids=lambda p: p.id)
+async def test_open_and_close(roro, profile):
+    await apply_profile(roro, profile)
+
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+    await roro.settle(0.3)
+    for half in range(1, profile.halves + 1):
+        assert roro.position(half) == pytest.approx(1.0, abs=0.02)
+    assert all_relays_off(roro)
+
+    roro.cover_close()
+    await roro.wait_status("CLOSED", timeout=20)
+    await roro.settle(0.3)
+    for half in range(1, profile.halves + 1):
+        assert roro.position(half) == pytest.approx(0.0, abs=0.02)
+    assert all_relays_off(roro)
+
+
+async def test_stagger_starts_second_half_later(roro):
+    await apply_profile(roro, STAGGER)
+    await roro.number("Stagger Delay (2nd Half)", 2)
+
+    t0 = time.monotonic()
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=25)
+
+    h1 = roro.first_on("Hardware Relay 0", after=t0)
+    h2 = roro.first_on("Hardware Relay 2", after=t0)
+    assert h1 is not None and h2 is not None
+    assert h2 - h1 == pytest.approx(2.0, abs=0.7)
+
+
+async def test_dual_sync_starts_both_halves_together(roro):
+    await apply_profile(roro, Profile("dual_sync", "dual_sync"))
+
+    t0 = time.monotonic()
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+
+    h1 = roro.first_on("Hardware Relay 0", after=t0)
+    h2 = roro.first_on("Hardware Relay 2", after=t0)
+    assert h1 is not None and h2 is not None
+    assert abs(h2 - h1) < 0.5
+
+
+async def test_stop_command_halts_the_roof(roro):
+    await apply_profile(roro, SINGLE)
+
+    roro.cover_open()
+    await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 10, "motor running")
+    await roro.settle(0.5)
+    roro.cover_stop()
+    await roro.wait_stopped()
+
+    assert all_relays_off(roro)
+    assert 0.0 < roro.position(1) < 1.0
+
+
+async def test_limit_not_reached_is_reported(roro):
+    await apply_profile(roro, SINGLE)
+    await roro.switch("Sim Stuck", True)  # roof jams, the open limit is never reached
+
+    roro.cover_open()
+    await roro.wait_alarm("ERROR: Limit Not Reached!", timeout=15)
+    await roro.wait_stopped()
+    assert all_relays_off(roro)
+
+
+async def test_estop_stops_and_locks_until_reset(roro):
+    await apply_profile(roro, SINGLE)
+
+    roro.cover_open()
+    await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 10, "motor running")
+    await roro.sim_input(4, True)  # E-STOP pressed (input is active-high in the simulation)
+    await roro.wait_alarm("E-STOP ACTIVE", timeout=3)
+    await roro.wait_stopped()
+    assert all_relays_off(roro)
+
+    # while locked, new commands are refused
+    await roro.sim_input(4, False)
+    roro.cover_open()
+    await roro.settle(1.5)
+    assert all_relays_off(roro)
+    assert roro.alarm() == "E-STOP ACTIVE"
+
+    await roro.press("Reset E-STOP Lockout")
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+
+
+async def test_unsafe_input_prevents_opening(roro):
+    await apply_profile(roro, SINGLE, unsafe_action="prevent_open")
+
+    await roro.sim_input(5, True)  # rain
+    await roro.settle(0.6)  # unsafe input arms within a few polling ticks (arm delay 0)
+    roro.cover_open()
+    await roro.wait_alarm("ERROR: Unsafe Condition!", timeout=5)
+    await roro.settle(1.0)
+    assert all_relays_off(roro)
+    assert roro.position(1) == pytest.approx(0.0, abs=0.02)
+
+
+async def test_mount_not_parked_blocks_closing(roro):
+    await apply_profile(roro, SINGLE)
+    await roro.switch("Require Mount Parked", True)
+
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+
+    await roro.sim_input(6, False)  # mount leaves the park position
+    await roro.settle(0.6)
+    roro.cover_close()
+    await roro.wait_alarm("ERROR: Mount Not Parked!", timeout=5)
+    await roro.settle(1.0)
+    assert all_relays_off(roro)
+    assert roro.position(1) == pytest.approx(1.0, abs=0.02)
+
+
+async def test_rain_while_open_closes_the_roof(roro):
+    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+
+    await roro.sim_input(5, True)  # rain; the watchdog checks every 5 s
+    await roro.wait_status("CLOSED", timeout=30)
+    assert roro.position(1) == pytest.approx(0.0, abs=0.02)
+
+
+async def test_wall_button_opens_the_roof(roro):
+    await apply_profile(roro, SINGLE)
+
+    await roro.sim_input(7, True)
+    await roro.sim_input(7, False)
+    await roro.wait_status("OPEN", timeout=20)

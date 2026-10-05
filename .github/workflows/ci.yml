@@ -1,0 +1,46 @@
+name: CI
+
+# Manual only: Actions tab -> CI -> "Run workflow". Locally the same checks run with scripts/check.ps1.
+on:
+  workflow_dispatch:
+
+jobs:
+  firmware:
+    name: Compile firmware (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [ethernet, wifi]
+    steps:
+      - uses: actions/checkout@v4
+      # ESPHome 2026.7 and newer needs Python 3.13+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('tests/requirements.txt') }}
+      - run: pip install "esphome>=2026.9.0,<2027"
+      - name: Dummy secrets and variant
+        run: |
+          cp tests/ci/secrets.ci.yaml secrets.yaml
+          python tests/ci/make_variant.py ${{ matrix.variant }}
+      - run: esphome config ci-${{ matrix.variant }}.yaml
+      - run: esphome compile ci-${{ matrix.variant }}.yaml
+
+  simulation:
+    name: Simulation tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('tests/requirements.txt') }}
+      - run: pip install -r tests/requirements.txt
+      - run: python -m pytest -v -rxXf
