@@ -204,6 +204,9 @@ preferences:
 ota:
   - platform: esphome
     encryption:
+  # Web upload (file form in the web interface) is the emergency fallback only. It is
+  # protected by the web_server login (HTTP Basic auth, sent in cleartext), not by
+  # api_encryption_key. Use the ESPHome dashboard for regular updates.
   - platform: web_server
 
 

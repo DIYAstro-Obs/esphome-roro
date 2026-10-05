@@ -342,6 +342,8 @@ OTA updates are encrypted with the same `api_encryption_key` (`ota: encryption:`
 - **Your PC** (for `esphome config`, `scripts/build.ps1`): ESPHome 2026.9 needs a recent Python (3.13 or newer). `build.ps1` uses `py -3`; update with `py -3 -m pip install -U esphome`.
 - **First update of an existing device:** a device that still runs firmware older than 2026.9.0 cannot accept encrypted OTA yet. If the upload fails, first install once with a temporary `password:` instead of `encryption:` (add it to the `ota:` block), then switch back to `encryption:` for the next update. A device without an OTA password (as in earlier versions of this project) should accept the first encrypted update directly.
 
+**Web upload (emergency fallback):** the web interface also has a firmware upload form (`ota: platform: web_server`). It is meant as a last resort only. It is protected by `web_username` / `web_password` (HTTP Basic auth, sent in cleartext), not by the encryption key, so use a strong, unique `web_password` and keep the device reachable only from your home network. Remove `- platform: web_server` from the `ota:` block in `ha-roro-controller.yaml` if you do not want this path.
+
 ## Deployment
 
 `scripts/deploy.ps1` copies `ha-roro-controller.yaml` and the `esphome-roro/` folder to `/config/esphome/` on Home Assistant via SCP (the ESPHome dashboard then shows the device `ha-roro-controller`, click "Install"). Copy `scripts/deployconf` to `scripts/deployconf.secrets` (ignored by git) and set:
