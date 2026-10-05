@@ -13,6 +13,7 @@ Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
 - Auto-close watchdog when unsafe condition detected
 - Configurable E-STOP (latching, with reset button) and wall buttons
 - Roof status follows the limit switches, also after a reboot
+- Manual motor override in Home Assistant with direction interlock
 - Mount parked check before closing
 - Warning siren with configurable delay
 - 8 auxiliary relay outputs with configurable startup states
@@ -161,6 +162,10 @@ The device reports the roof through the cover `Observatory Roof` and two text se
 - **An aborted sequence gives the previous status back.** The reason is in `Alarm Status`: `ERROR: Unsafe Condition!`, `ERROR: Mount Not Parked!`, `ERROR: No Limit + No Travel Time!`, `E-STOP ACTIVE`; a limit that is not reached in time gives `ERROR: Limit Not Reached!`. `Auto-Close: Unsafe!` marks an automatic close, `WARNING: Roof drifted from ... limit!` a roof that left a limit switch while idle.
 - **E-STOP** (`cfg_estop`): stops all motors, locks the roof and shows `E-STOP ACTIVE`. While locked, open and close requests are refused until `Reset E-STOP Lockout` is pressed. The reset only works once the E-STOP input is inactive again (button released, NC loop closed); otherwise it is refused and `Alarm Status` shows `E-STOP ACTIVE: release the E-STOP first`. The lock is not stored: after a reboot it is cleared, but an E-STOP input that is still active at boot triggers again. The input follows its NC/NO setting (see "Input Polarity"), so a wire break in an NC loop triggers the E-STOP.
 
+### Manual override
+
+The switches `Motor Open (Half 1)`, `Motor Close (Half 1)` and, for a dual roof, `... (Half 2)` are visible in Home Assistant as a manual emergency override, for example when the cover entity hangs. They drive the motor relays directly: **they bypass limit switches, travel time, unsafe checks and the E-STOP lock, and the motor runs until you switch it off.** The two directions of one half are interlocked: switching one on first switches the opposite off and waits 300 ms for the relay to drop out. The switches are always off after a reboot.
+
 ## Configuration
 
 All settings are configurable via Home Assistant UI under the device's **Configuration** section.
@@ -256,7 +261,7 @@ Defaults apply to a freshly flashed device; every value you change is stored and
 | `cfg_warning_delay` | 0–30 s | 5 s | Warning time before every movement (status `Warning...`). The siren sounds during it if `cfg_enable_siren` is on; the time runs also without siren. 0 = no delay. |
 | `cfg_impulse_duration_h1` | 100–2000 ms | 500 ms | Length of relay pulse for impulse mode H1. |
 | `cfg_impulse_duration_h2` | 100–2000 ms | 500 ms | Length of relay pulse for impulse mode H2. |
-| `cfg_power_relay_delay` | 0–10 s | 1 s | Delay after power relay ON (before motor start) and after motor OFF (before power relay OFF). |
+| `cfg_power_relay_delay` | 0–10 s | 1 s | Delay after power relay ON (before motor start) and after motor OFF (before power relay OFF). Only used for a half that has a power relay assigned (`cfg_power_relay_h1 / h2`); without one the motor starts at once. |
 
 Timeout for a movement = `max(travel_time_h1, stagger_delay + travel_time_h2)`.
 

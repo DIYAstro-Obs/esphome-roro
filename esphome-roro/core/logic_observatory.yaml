@@ -226,7 +226,7 @@ script:
             lambda: 'return id(cfg_control_mode).current_option() == "dual_relay";'
           then:
             - switch.turn_on: logical_power_h1
-            - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+            - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
             - switch.turn_on: logical_motor_open
           else:
             - script.execute: impulse_open_h1
@@ -247,7 +247,7 @@ script:
                   lambda: 'return id(cfg_control_mode).current_option() == "dual_relay";'
                 then:
                   - switch.turn_on: logical_power_h2
-                  - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+                  - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
                   - switch.turn_on: logical_motor_open_2
                 else:
                   - script.execute: impulse_open_h2
@@ -268,7 +268,7 @@ script:
             lambda: 'return id(cfg_control_mode).current_option() == "dual_relay";'
           then:
             - switch.turn_on: logical_power_h1
-            - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+            - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
             - switch.turn_on: logical_motor_close
           else:
             - script.execute: impulse_close_h1
@@ -289,7 +289,7 @@ script:
                   lambda: 'return id(cfg_control_mode).current_option() == "dual_relay";'
                 then:
                   - switch.turn_on: logical_power_h2
-                  - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+                  - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
                   - switch.turn_on: logical_motor_close_2
                 else:
                   - script.execute: impulse_close_h2
@@ -466,7 +466,7 @@ script:
       # ====================================================
       - switch.turn_off: logical_motor_open
       - switch.turn_off: logical_motor_open_2
-      - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+      - delay: !lambda 'return ((id(cfg_power_relay_h1).current_option() != "none") || (id(cfg_power_relay_h2).current_option() != "none")) ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
       - switch.turn_off: logical_power_h1
       - switch.turn_off: logical_power_h2
 
@@ -659,7 +659,7 @@ script:
       # ====================================================
       - switch.turn_off: logical_motor_close
       - switch.turn_off: logical_motor_close_2
-      - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+      - delay: !lambda 'return ((id(cfg_power_relay_h1).current_option() != "none") || (id(cfg_power_relay_h2).current_option() != "none")) ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
       - switch.turn_off: logical_power_h1
       - switch.turn_off: logical_power_h2
 
@@ -705,7 +705,7 @@ script:
     mode: single
     then:
       - switch.turn_on: logical_power_h1
-      - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+      - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
       - switch.turn_on: logical_motor_open
       - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
       - switch.turn_off: logical_motor_open
@@ -718,7 +718,7 @@ script:
     mode: single
     then:
       - switch.turn_on: logical_power_h1
-      - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+      - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
       - switch.turn_on: logical_motor_close
       - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
       - switch.turn_off: logical_motor_close
@@ -731,7 +731,7 @@ script:
     mode: single
     then:
       - switch.turn_on: logical_power_h2
-      - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+      - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
       - switch.turn_on: logical_motor_open_2
       - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
       - switch.turn_off: logical_motor_open_2
@@ -744,7 +744,7 @@ script:
     mode: single
     then:
       - switch.turn_on: logical_power_h2
-      - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+      - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
       - switch.turn_on: logical_motor_close_2
       - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
       - switch.turn_off: logical_motor_close_2

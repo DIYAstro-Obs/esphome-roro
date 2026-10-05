@@ -65,6 +65,68 @@ async def test_dual_sync_starts_both_halves_together(roro):
     assert abs(h2 - h1) < 0.5
 
 
+async def test_power_relay_delay_is_skipped_without_a_power_relay(roro):
+    await apply_profile(roro, Profile("dual_sync", "dual_sync"))
+    await roro.number("Power Relay Delay", 2)  # no power relay is mapped: nothing to wait for
+
+    t0 = time.monotonic()
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+
+    h1 = roro.first_on("Hardware Relay 0", after=t0)
+    h2 = roro.first_on("Hardware Relay 2", after=t0)
+    assert h1 is not None and h2 is not None
+    assert h1 - t0 < 1.5  # the motor starts right away (no 2 s wait)
+    assert abs(h2 - h1) < 0.5  # dual_sync: both halves start together
+
+
+async def test_power_relay_delay_applies_with_a_power_relay(roro):
+    await apply_profile(roro, SINGLE)
+    await roro.select("Power Relay (Half 1)", "phys_relay_4")
+    await roro.number("Power Relay Delay", 1)
+
+    t0 = time.monotonic()
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+
+    power = roro.first_on("Hardware Relay 4", after=t0)
+    motor = roro.first_on("Hardware Relay 0", after=t0)
+    assert power is not None and motor is not None
+    assert motor - power == pytest.approx(1.0, abs=0.5)  # motor starts after the power-on delay
+    assert not roro.relay(4)  # power relay is off again after the travel
+
+
+async def test_manual_motor_switches_are_interlocked(roro):
+    """The motor switches are visible in Home Assistant as the manual override: switching one
+    direction on drops the opposite direction first (the `roro` fixture also fails the test when both
+    relays of a half were ever on together)."""
+    await apply_profile(roro, SINGLE)
+
+    await roro.switch("Motor Open (Half 1)", True)
+    await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 3, "open relay on")
+
+    await roro.switch("Motor Close (Half 1)", True)
+    await roro.wait_for("switch", "Hardware Relay 1", lambda v: v is True, 3, "close relay on")
+    assert not roro.relay(0)
+    assert roro.value("switch", "Motor Open (Half 1)") is False
+    assert roro.value("switch", "Motor Close (Half 1)") is True
+
+    await roro.switch("Motor Close (Half 1)", False)
+    await roro.wait_for("switch", "Hardware Relay 1", lambda v: v is False, 3, "close relay off")
+    assert all_relays_off(roro)
+
+
+async def test_motor_switches_start_off_after_a_reboot(roro):
+    await apply_profile(roro, SINGLE)
+    await roro.switch("Motor Open (Half 1)", True)
+    await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 3, "open relay on")
+
+    await roro.restart()
+
+    assert roro.value("switch", "Motor Open (Half 1)") is False  # never restored as ON
+    assert all_relays_off(roro)
+
+
 async def test_stop_command_halts_the_roof(roro):
     await apply_profile(roro, SINGLE)
 

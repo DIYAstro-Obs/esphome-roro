@@ -400,7 +400,19 @@ switch:
     platform: template
     name: "Motor Open (Half 1)"
     icon: "mdi:arrow-up-bold"
+    # Visible in Home Assistant as the manual emergency override, so the two directions of
+    # one half are interlocked: the opposite direction is switched off first and the relay
+    # gets 300 ms to drop out (H-bridge). optimistic keeps the reported state correct;
+    # ALWAYS_OFF prevents a restored ON state from starting a motor at boot.
+    optimistic: true
+    restore_mode: ALWAYS_OFF
     turn_on_action:
+      - if:
+          condition:
+            switch.is_on: logical_motor_close
+          then:
+            - switch.turn_off: logical_motor_close
+            - delay: 300ms
       - lambda: |-
           std::string sel = id(cfg_motor_open).current_option();
           if (sel == "none") return;
@@ -430,7 +442,19 @@ switch:
     platform: template
     name: "Motor Close (Half 1)"
     icon: "mdi:arrow-down-bold"
+    # Visible in Home Assistant as the manual emergency override, so the two directions of
+    # one half are interlocked: the opposite direction is switched off first and the relay
+    # gets 300 ms to drop out (H-bridge). optimistic keeps the reported state correct;
+    # ALWAYS_OFF prevents a restored ON state from starting a motor at boot.
+    optimistic: true
+    restore_mode: ALWAYS_OFF
     turn_on_action:
+      - if:
+          condition:
+            switch.is_on: logical_motor_open
+          then:
+            - switch.turn_off: logical_motor_open
+            - delay: 300ms
       - lambda: |-
           std::string sel = id(cfg_motor_close).current_option();
           if (sel == "none") return;
@@ -460,7 +484,19 @@ switch:
     platform: template
     name: "Motor Open (Half 2)"
     icon: "mdi:arrow-up-bold-box-outline"
+    # Visible in Home Assistant as the manual emergency override, so the two directions of
+    # one half are interlocked: the opposite direction is switched off first and the relay
+    # gets 300 ms to drop out (H-bridge). optimistic keeps the reported state correct;
+    # ALWAYS_OFF prevents a restored ON state from starting a motor at boot.
+    optimistic: true
+    restore_mode: ALWAYS_OFF
     turn_on_action:
+      - if:
+          condition:
+            switch.is_on: logical_motor_close_2
+          then:
+            - switch.turn_off: logical_motor_close_2
+            - delay: 300ms
       - lambda: |-
           std::string sel = id(cfg_motor_open_2).current_option();
           if (sel == "none") return;
@@ -490,7 +526,19 @@ switch:
     platform: template
     name: "Motor Close (Half 2)"
     icon: "mdi:arrow-down-bold-box-outline"
+    # Visible in Home Assistant as the manual emergency override, so the two directions of
+    # one half are interlocked: the opposite direction is switched off first and the relay
+    # gets 300 ms to drop out (H-bridge). optimistic keeps the reported state correct;
+    # ALWAYS_OFF prevents a restored ON state from starting a motor at boot.
+    optimistic: true
+    restore_mode: ALWAYS_OFF
     turn_on_action:
+      - if:
+          condition:
+            switch.is_on: logical_motor_open_2
+          then:
+            - switch.turn_off: logical_motor_open_2
+            - delay: 300ms
       - lambda: |-
           std::string sel = id(cfg_motor_close_2).current_option();
           if (sel == "none") return;
