@@ -89,6 +89,9 @@ Documented behaviour that was decided to stay as it is:
 
 Resolved:
 
+* A stop or E-STOP during the stagger delay did not cancel `start_motors_*`, so the second roof half started
+  after the stop (found while moving the drives into modules; `drive_abort_open/close` fix it, covered by
+  `test_stop_during_the_stagger_delay_never_starts_the_second_half`).
 * A limit logic that needs an aux switch (`and`, `aux`) without a mapped aux switch ended every movement with
   `Limit Not Reached`. An unmapped switch now does not take part (`roro_limit()`).
 * `Require Mount Parked` also blocked the automatic close, so the roof stayed open in rain while the mount was

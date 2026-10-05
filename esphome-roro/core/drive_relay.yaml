@@ -1,0 +1,74 @@
+# =========================================================
+# DRIVE: motor relays (roro-config.yaml: drive: relay)
+# The motor runs while its relay is on; the sequences switch it off at the limit or after the travel time.
+# =========================================================
+script:
+  # -------------------------------------------------------
+  # START MOTORS: OPEN (relay drive)
+  # H1: power relay on, power delay, motor relay on; stagger delay; then H2 the same way (dual modes only).
+  # The power delay is only waited for when a power relay is assigned to that half.
+  # -------------------------------------------------------
+  - id: start_motors_open
+    mode: single
+    then:
+      - switch.turn_on: logical_power_h1
+      - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+      - switch.turn_on: logical_motor_open
+      - delay: !lambda 'return roro_stagger ? (uint32_t)(id(cfg_stagger_delay).state * 1000) : 0;'
+      - if:
+          condition:
+            lambda: 'return !roro_single;'
+          then:
+            - switch.turn_on: logical_power_h2
+            - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+            - switch.turn_on: logical_motor_open_2
+
+  # -------------------------------------------------------
+  # START MOTORS: CLOSE (relay drive)
+  # H1: power relay on, power delay, motor relay on; stagger delay; then H2 the same way (dual modes only).
+  # The power delay is only waited for when a power relay is assigned to that half.
+  # -------------------------------------------------------
+  - id: start_motors_close
+    mode: single
+    then:
+      - switch.turn_on: logical_power_h1
+      - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+      - switch.turn_on: logical_motor_close
+      - delay: !lambda 'return roro_stagger ? (uint32_t)(id(cfg_stagger_delay).state * 1000) : 0;'
+      - if:
+          condition:
+            lambda: 'return !roro_single;'
+          then:
+            - switch.turn_on: logical_power_h2
+            - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+            - switch.turn_on: logical_motor_close_2
+
+  # -------------------------------------------------------
+  # HOOKS the sequences and stop_all_motors call (every drive module defines them)
+  #   drive_abort_open / drive_abort_close   stop a start that is still running (stagger delay, pulses)
+  #   drive_prepare(new_dir)                  before a request: stop a drive that runs the other way
+  #   drive_stop                              Stop / E-STOP: stop a drive that keeps running by itself
+  #   drive_finish                            end of a sequence: forget what the drive was doing
+  # -------------------------------------------------------
+  - id: drive_abort_open
+    then:
+      - script.stop: start_motors_open
+
+  - id: drive_abort_close
+    then:
+      - script.stop: start_motors_close
+
+  # relay drives stop with the relays: nothing else to do
+  - id: drive_prepare
+    parameters:
+      new_dir: int
+    then:
+      - lambda: ';'
+
+  - id: drive_stop
+    then:
+      - lambda: ';'
+
+  - id: drive_finish
+    then:
+      - lambda: ';'

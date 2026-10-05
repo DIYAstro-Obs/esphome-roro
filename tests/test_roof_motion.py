@@ -107,6 +107,31 @@ async def test_power_relay_delay_applies_with_a_power_relay(roro):
     assert not roro.relay(4)  # power relay is off again after the travel
 
 
+@pytest.mark.parametrize("drive", DRIVES)
+@pytest.mark.parametrize("how", ["estop", "cover_stop"])
+async def test_stop_during_the_stagger_delay_never_starts_the_second_half(roro, drive, how):
+    """The second half is started by a script that waits for the stagger delay; a stop has to cancel it,
+    otherwise the second half would start after the stop (or the E-STOP)."""
+    profile = Profile(f"dual_stagger-{drive}", "dual_stagger", drive)
+    await apply_profile(roro, profile)
+    await roro.number("Stagger Delay (2nd Half)", 4)
+
+    roro.cover_open()
+    await roro.wait_for(
+        "switch", f"Hardware Relay {profile.open_relay(1)}", lambda v: v is True, 10, "first half started"
+    )
+    await roro.settle(1.0)  # the second half is still waiting
+    if how == "estop":
+        await roro.sim_input(4, True)
+    else:
+        roro.cover_stop()
+
+    await roro.settle(7.0)  # longer than the stagger delay
+
+    assert roro.first_on(f"Hardware Relay {profile.open_relay(2)}") is None
+    assert roro.position(2) == pytest.approx(0.0, abs=0.02)
+
+
 async def test_manual_motor_switches_are_interlocked(roro):
     """The motor switches are visible in Home Assistant as the manual override: switching one
     direction on drops the opposite direction first (the `roro` fixture also fails the test when both
@@ -249,6 +274,7 @@ async def test_default_policy_closes_a_half_open_roof_in_rain(roro):
 
     await roro.sim_input(5, True)  # rain
     await roro.wait_status("CLOSED", timeout=30)
+    await roro.settle(0.3)
     assert roro.position(1) == pytest.approx(0.0, abs=0.02)
 
 
@@ -306,6 +332,7 @@ async def test_rain_while_open_closes_the_roof(roro):
 
     await roro.sim_input(5, True)  # rain; the watchdog checks every 5 s
     await roro.wait_status("CLOSED", timeout=30)
+    await roro.settle(0.3)
     assert roro.position(1) == pytest.approx(0.0, abs=0.02)
 
 

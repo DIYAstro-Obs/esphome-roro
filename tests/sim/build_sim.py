@@ -330,6 +330,7 @@ packages:
   config_common: !include esphome-roro/core/config_common.yaml
   hw_sim: !include esphome-roro/hardware/hw_sim.yaml
   io_routing: !include esphome-roro/core/io_routing.yaml
+  drive: !include esphome-roro/core/drive_${drive}.yaml
   logic: !include esphome-roro/core/logic_observatory.yaml
 """
     (out / "sim.yaml").write_text(entry, encoding="utf-8")

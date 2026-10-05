@@ -126,6 +126,7 @@ async def test_closing_while_the_roof_is_opening_reverses_it(roro, drive):
 
     roro.cover_close()
     await roro.wait_status("CLOSED", timeout=25)
+    await roro.settle(0.3)
     assert roro.position(1) == pytest.approx(0.0, abs=0.02)
     assert all_relays_off(roro)
 

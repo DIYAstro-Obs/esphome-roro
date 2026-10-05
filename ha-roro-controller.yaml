@@ -76,5 +76,8 @@ packages:
   feature_sysmon_wifi: !include esphome-roro/features/${'system_monitor_wifi' if network == 'wifi' else 'none'}.yaml
   feature_current: !include esphome-roro/features/${'ina219_real' if ina219 else 'none'}.yaml
 
+  # Drive module: motor relays or impulse (drive: in roro-config.yaml)
+  drive: !include esphome-roro/core/drive_${drive}.yaml
+
   # Core logic: sequences, cover entity, state
   logic: !include esphome-roro/core/logic_observatory.yaml

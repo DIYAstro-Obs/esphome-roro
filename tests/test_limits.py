@@ -98,6 +98,7 @@ async def test_an_unmapped_aux_switch_does_not_take_part(roro, profile, logic):
 
     roro.cover_close()
     await roro.wait_status("CLOSED", timeout=20)
+    await roro.settle(0.3)
     for half in range(1, profile.halves + 1):
         assert roro.position(half) == pytest.approx(0.0, abs=0.02)
 
@@ -155,6 +156,7 @@ async def test_without_limit_switches_the_travel_time_ends_the_movement(roro, dr
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
     assert time.monotonic() - t0 >= 4.5  # the travel time (5 s) has to run out
+    await roro.settle(0.3)
     assert roro.position(1) == pytest.approx(1.0, abs=0.02)
     assert all_relays_off(roro)
 
@@ -162,6 +164,7 @@ async def test_without_limit_switches_the_travel_time_ends_the_movement(roro, dr
     roro.cover_close()
     await roro.wait_status("CLOSED", timeout=20)
     assert time.monotonic() - t0 >= 4.5
+    await roro.settle(0.3)
     assert roro.position(1) == pytest.approx(0.0, abs=0.02)
     assert all_relays_off(roro)
 
@@ -191,6 +194,7 @@ async def test_without_limit_switches_rain_after_a_reboot_closes_the_roof(roro):
     await roro.sim_input(5, True)  # rain; the watchdog checks every 5 s, then the travel time runs
 
     await roro.wait_status("CLOSED", timeout=40)
+    await roro.settle(0.3)
     assert roro.position(1) == pytest.approx(0.0, abs=0.02)
 
 
@@ -212,6 +216,7 @@ async def test_a_jammed_half_is_reported_and_the_roof_recovers(roro, jammed):
     await roro.switch(f"Sim Stuck H{jammed}", False)  # the jam is cleared
     roro.cover_close()
     await roro.wait_status("CLOSED", timeout=20)
+    await roro.settle(0.3)
     assert roro.position(1) == pytest.approx(0.0, abs=0.02)
     assert roro.position(2) == pytest.approx(0.0, abs=0.02)
 

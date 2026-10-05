@@ -2,7 +2,8 @@
 # BOOT: device name, compile-time configuration and the two boot actions
 #
 # The build flags turn the values of esphome-roro/config/roro-config.yaml into constants for the C++
-# lambdas (core/roro_config.h), so the logic never asks at runtime which mode is configured.
+# lambdas (core/roro_config.h), so the logic never asks at runtime which mode is configured. (The drive is
+# not a constant: the entry file includes core/drive_<drive>.yaml.)
 # =========================================================
 esphome:
   name: ${name}
@@ -15,7 +16,6 @@ esphome:
   platformio_options:
     build_flags:
       - -DRORO_ROOF_MODE=${['single', 'dual_sync', 'dual_stagger'].index(roof_mode)}
-      - -DRORO_DRIVE_IMPULSE=${1 if drive == 'impulse' else 0}
       - -DRORO_LIMIT_LOGIC_OPEN=${['primary', 'aux', 'or', 'and'].index(limit_logic_open)}
       - -DRORO_LIMIT_LOGIC_CLOSE=${['primary', 'aux', 'or', 'and'].index(limit_logic_close)}
   # Settings (selects, numbers, switches with restore_value) restore themselves; only these two

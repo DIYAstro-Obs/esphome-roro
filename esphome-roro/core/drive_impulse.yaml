@@ -1,0 +1,256 @@
+# =========================================================
+# DRIVE: impulse (garage door style; roro-config.yaml: drive: impulse)
+# A short relay pulse starts the drive, it then runs by itself until the limit. With open and close assigned to
+# the same relay the drive is a toggle drive (a pulse stops a running roof or starts it the other way).
+# =========================================================
+globals:
+  # Impulse drives: direction of the drive of each half after its start pulse (1 opening,
+  # -1 closing, 0 idle). The drive keeps running by itself, so a stop needs a pulse; this tells
+  # impulse_stop_h1/h2 whether and in which direction to pulse. Cleared at the end of a sequence
+  # and after a stop pulse.
+  - id: impulse_dir_h1
+    type: int
+    initial_value: "0"
+  - id: impulse_dir_h2
+    type: int
+    initial_value: "0"
+
+script:
+  # -------------------------------------------------------
+  # START MOTORS: OPEN (impulse drive)
+  # H1: impulse script (power relay, delay, pulse); stagger delay; then H2 the same way (dual modes only).
+  # -------------------------------------------------------
+  - id: start_motors_open
+    mode: single
+    then:
+      - script.execute: impulse_open_h1
+      - wait_until:
+          condition:
+            lambda: 'return !id(impulse_open_h1).is_running();'
+      - delay: !lambda 'return roro_stagger ? (uint32_t)(id(cfg_stagger_delay).state * 1000) : 0;'
+      - if:
+          condition:
+            lambda: 'return !roro_single;'
+          then:
+            - script.execute: impulse_open_h2
+            - wait_until:
+                condition:
+                  lambda: 'return !id(impulse_open_h2).is_running();'
+
+  # -------------------------------------------------------
+  # START MOTORS: CLOSE (impulse drive)
+  # H1: impulse script (power relay, delay, pulse); stagger delay; then H2 the same way (dual modes only).
+  # -------------------------------------------------------
+  - id: start_motors_close
+    mode: single
+    then:
+      - script.execute: impulse_close_h1
+      - wait_until:
+          condition:
+            lambda: 'return !id(impulse_close_h1).is_running();'
+      - delay: !lambda 'return roro_stagger ? (uint32_t)(id(cfg_stagger_delay).state * 1000) : 0;'
+      - if:
+          condition:
+            lambda: 'return !roro_single;'
+          then:
+            - script.execute: impulse_close_h2
+            - wait_until:
+                condition:
+                  lambda: 'return !id(impulse_close_h2).is_running();'
+
+  # -------------------------------------------------------
+  # IMPULSE: Open sequence (Half 1)
+  # -------------------------------------------------------
+  - id: impulse_open_h1
+    mode: single
+    then:
+      - switch.turn_on: logical_power_h1
+      - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+      - switch.turn_on: logical_motor_open
+      - lambda: 'id(impulse_dir_h1) = 1;'
+      - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
+      - switch.turn_off: logical_motor_open
+      - switch.turn_off: logical_power_h1
+
+  # -------------------------------------------------------
+  # IMPULSE: Close sequence (Half 1)
+  # -------------------------------------------------------
+  - id: impulse_close_h1
+    mode: single
+    then:
+      - switch.turn_on: logical_power_h1
+      - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+      - switch.turn_on: logical_motor_close
+      - lambda: 'id(impulse_dir_h1) = -1;'
+      - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
+      - switch.turn_off: logical_motor_close
+      - switch.turn_off: logical_power_h1
+
+  # -------------------------------------------------------
+  # IMPULSE: Open sequence (Half 2)
+  # -------------------------------------------------------
+  - id: impulse_open_h2
+    mode: single
+    then:
+      - switch.turn_on: logical_power_h2
+      - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+      - switch.turn_on: logical_motor_open_2
+      - lambda: 'id(impulse_dir_h2) = 1;'
+      - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
+      - switch.turn_off: logical_motor_open_2
+      - switch.turn_off: logical_power_h2
+
+  # -------------------------------------------------------
+  # IMPULSE: Close sequence (Half 2)
+  # -------------------------------------------------------
+  - id: impulse_close_h2
+    mode: single
+    then:
+      - switch.turn_on: logical_power_h2
+      - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+      - switch.turn_on: logical_motor_close_2
+      - lambda: 'id(impulse_dir_h2) = -1;'
+      - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
+      - switch.turn_off: logical_motor_close_2
+      - switch.turn_off: logical_power_h2
+
+  # -------------------------------------------------------
+  # IMPULSE: stop pulse (Half 1)
+  # An impulse drive keeps running after its start pulse, so it is stopped with one more pulse
+  # on the relay of the running direction (toggle drives: the shared relay).
+  #   new_dir = 0   plain stop (Stop button, E-STOP): pulse if the drive runs
+  #   new_dir = +-1 request for that direction: pulse only if the drive runs the OTHER way, so a
+  #                 reversing roof is stopped first (a toggle drive would stop on a start pulse
+  #                 anyway, a pair drive would otherwise keep running during the warning time)
+  # No pulse when the drive has reached its limit (it stops by itself; a pulse would start a
+  # toggle drive again). A travel-time timeout without limit switch does not send one either.
+  # -------------------------------------------------------
+  - id: impulse_stop_h1
+    mode: single
+    parameters:
+      new_dir: int
+    then:
+      # the drive stopped by itself at its limit
+      - lambda: |-
+          int dir = id(impulse_dir_h1);
+          if ((dir == 1 && id(combined_limit_open)) || (dir == -1 && id(combined_limit_close))) {
+            id(impulse_dir_h1) = 0;
+          }
+      - if:
+          condition:
+            lambda: |-
+              int dir = id(impulse_dir_h1);
+              if (dir == 0) return false;
+              if (new_dir != 0 && dir == new_dir) return false;
+              return true;
+          then:
+            - switch.turn_on: logical_power_h1
+            - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+            - if:
+                condition:
+                  lambda: 'return id(impulse_dir_h1) == 1;'
+                then:
+                  - switch.turn_on: logical_motor_open
+                  - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
+                  - switch.turn_off: logical_motor_open
+                else:
+                  - switch.turn_on: logical_motor_close
+                  - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
+                  - switch.turn_off: logical_motor_close
+            - switch.turn_off: logical_power_h1
+            - lambda: 'id(impulse_dir_h1) = 0;'
+            - delay: 500ms  # let the drive settle before the next command
+
+  # -------------------------------------------------------
+  # IMPULSE: stop pulse (Half 2)
+  # An impulse drive keeps running after its start pulse, so it is stopped with one more pulse
+  # on the relay of the running direction (toggle drives: the shared relay).
+  #   new_dir = 0   plain stop (Stop button, E-STOP): pulse if the drive runs
+  #   new_dir = +-1 request for that direction: pulse only if the drive runs the OTHER way, so a
+  #                 reversing roof is stopped first (a toggle drive would stop on a start pulse
+  #                 anyway, a pair drive would otherwise keep running during the warning time)
+  # No pulse when the drive has reached its limit (it stops by itself; a pulse would start a
+  # toggle drive again). A travel-time timeout without limit switch does not send one either.
+  # -------------------------------------------------------
+  - id: impulse_stop_h2
+    mode: single
+    parameters:
+      new_dir: int
+    then:
+      # the drive stopped by itself at its limit
+      - lambda: |-
+          int dir = id(impulse_dir_h2);
+          if ((dir == 1 && id(combined_limit_open_2)) || (dir == -1 && id(combined_limit_close_2))) {
+            id(impulse_dir_h2) = 0;
+          }
+      - if:
+          condition:
+            lambda: |-
+              int dir = id(impulse_dir_h2);
+              if (dir == 0) return false;
+              if (new_dir != 0 && dir == new_dir) return false;
+              return true;
+          then:
+            - switch.turn_on: logical_power_h2
+            - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+            - if:
+                condition:
+                  lambda: 'return id(impulse_dir_h2) == 1;'
+                then:
+                  - switch.turn_on: logical_motor_open_2
+                  - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
+                  - switch.turn_off: logical_motor_open_2
+                else:
+                  - switch.turn_on: logical_motor_close_2
+                  - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
+                  - switch.turn_off: logical_motor_close_2
+            - switch.turn_off: logical_power_h2
+            - lambda: 'id(impulse_dir_h2) = 0;'
+            - delay: 500ms  # let the drive settle before the next command
+
+  # -------------------------------------------------------
+  # HOOKS the sequences and stop_all_motors call (every drive module defines them)
+  #   drive_abort_open / drive_abort_close   stop a start that is still running (stagger delay, pulses)
+  #   drive_prepare(new_dir)                  before a request: stop a drive that runs the other way
+  #   drive_stop                              Stop / E-STOP: stop a drive that keeps running by itself
+  #   drive_finish                            end of a sequence: forget what the drive was doing
+  # -------------------------------------------------------
+  - id: drive_abort_open
+    then:
+      - script.stop: start_motors_open
+      - script.stop: impulse_open_h1
+      - script.stop: impulse_open_h2
+
+  - id: drive_abort_close
+    then:
+      - script.stop: start_motors_close
+      - script.stop: impulse_close_h1
+      - script.stop: impulse_close_h2
+
+  - id: drive_prepare
+    parameters:
+      new_dir: int
+    then:
+      - script.execute:
+          id: impulse_stop_h1
+          new_dir: !lambda 'return new_dir;'
+      - script.execute:
+          id: impulse_stop_h2
+          new_dir: !lambda 'return new_dir;'
+      - script.wait: impulse_stop_h1
+      - script.wait: impulse_stop_h2
+
+  - id: drive_stop
+    then:
+      - script.execute:
+          id: impulse_stop_h1
+          new_dir: 0
+      - script.execute:
+          id: impulse_stop_h2
+          new_dir: 0
+
+  - id: drive_finish
+    then:
+      - lambda: |-
+          id(impulse_dir_h1) = 0;
+          id(impulse_dir_h2) = 0;

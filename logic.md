@@ -190,6 +190,22 @@ flowchart TD
 
 ## 4. Sub-Sequenz: `start_motors_open` / `start_motors_close`
 
+Der Antrieb ist ein **Modul**, das `roro-config.yaml` (`drive: relay | impulse`) per Dateiname einbindet:
+`esphome-roro/core/drive_relay.yaml` oder `drive_impulse.yaml`. Beide definieren `start_motors_open/close` (nur
+der jeweilige Zweig des Diagramms unten) und fünf **Hooks**, die Sequenzen und `stop_all_motors` aufrufen, ohne
+den Antrieb zu kennen:
+
+| Hook | Relais-Antrieb | Impuls-Antrieb |
+|---|---|---|
+| `drive_abort_open` / `drive_abort_close` | bricht `start_motors_*` ab (z. B. in der Stagger-Wartezeit) | zusätzlich die laufenden Impuls-Scripts dieser Richtung |
+| `drive_prepare(new_dir)` | nichts | Stopp-Impuls, wenn der Antrieb in die Gegenrichtung läuft (siehe Abschnitt 12) |
+| `drive_stop` | nichts | Stopp-Impuls für laufende Hälften (Stop, E-STOP) |
+| `drive_finish` | nichts | vergisst die gemerkten Fahrtrichtungen (Ende einer Sequenz) |
+
+`stop_all_motors` und die PRE-STEPs der Sequenzen rufen `drive_abort_*` auf: Ein Stopp während der
+Stagger-Wartezeit bricht damit auch den Start der zweiten Hälfte ab (vorher lief `start_motors_*` nach dem Stopp
+weiter und schaltete die zweite Hälfte an).
+
 ```mermaid
 flowchart TD
     START(["start_motors_open"])
@@ -457,14 +473,14 @@ Aufgerufen von: Cover-Stop-Action, E-STOP Handler, PRE-STEP der Sequenzen (Gegen
 ```mermaid
 flowchart TD
     START(["stop_all_motors"])
-    SCRIPTS["script.stop:\nsequence_open_roof\nsequence_close_roof\nsequence_warning_siren\nimpulse_open/close_h1/h2"]
+    SCRIPTS["script.stop:\nsequence_open_roof\nsequence_close_roof\nsequence_warning_siren\nHooks drive_abort_open / drive_abort_close\n(start_motors_*, bei Impuls auch impulse_*)"]
     RELAYS["switch.turn_off:\nmotor_open, motor_open_2\nmotor_close, motor_close_2\npower_h1, power_h2\nsiren"]
     FLAGS["roof_moving = false"]
     STATUS{"Aktueller Status?"}
     KEEP(["Status unverändert\n(OPEN / CLOSED / E-STOP ACTIVE)"])
     SET_STOP(["status = STOPPED"])
     COVER["cover: current_operation = IDLE\npublish_state"]
-    IMP["impulse_stop_h1 / h2\n(new_dir = 0)"]
+    IMP["Hook drive_stop\n(Relais-Antrieb: nichts, Impuls-Antrieb:\nimpulse_stop_h1 / h2 mit new_dir = 0)"]
 
     START --> SCRIPTS --> RELAYS --> FLAGS --> STATUS
     STATUS -->|OPEN, CLOSED, E-STOP ACTIVE| KEEP
@@ -476,7 +492,7 @@ flowchart TD
 
 ### Stopp-Impuls bei Impulsantrieben (`impulse_stop_h1` / `h2`)
 
-Ein Impulsantrieb fährt nach dem Startimpuls von selbst weiter, Relais ausschalten stoppt ihn also nicht. Jeder
+Gilt nur für `drive: impulse` (`drive_impulse.yaml`, Hooks `drive_prepare` und `drive_stop`). Ein Impulsantrieb fährt nach dem Startimpuls von selbst weiter, Relais ausschalten stoppt ihn also nicht. Jeder
 Startimpuls merkt sich die Fahrtrichtung der Hälfte (`impulse_dir_h1/h2`: 1 öffnet, -1 schließt). Der Stopp ist
 ein weiterer Impuls auf das Relais der laufenden Richtung (Toggle-Antrieb: dasselbe Relais), mit Power-Relais und
 Verzögerung wie beim Start, danach 500 ms Ruhe.
