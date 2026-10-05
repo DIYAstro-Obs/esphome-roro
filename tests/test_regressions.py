@@ -1,0 +1,172 @@
+"""Regression tests for the bugs found in the review of 2026-10-05 (all fixed).
+
+BUG-1  An aborted sequence (unsafe condition, mount not parked) left the status on "Pre-Check...".
+BUG-2  After a reboot the status stayed "INTERMEDIATE" instead of following the limit switches,
+       so the auto-close watchdog did not act on an open roof (default policy `ignore`).
+BUG-3  The NC setting of an input was ignored for the E-STOP and the wall buttons.
+"""
+import pytest
+
+from profiles import Profile, apply_profile
+
+pytestmark = pytest.mark.slow
+
+SINGLE = Profile("single", "single")
+DUAL_SYNC = Profile("dual_sync", "dual_sync")
+
+
+# --- supporting check: the reboot tests below rely on it -----------------------------------
+async def test_configuration_survives_a_reboot(roro):
+    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+    await roro.number("Warning Delay", 4)
+
+    await roro.restart()
+
+    assert roro.value("select", "Roof Mode") == "single"
+    assert roro.value("select", "Limit Open (Half 1)") == "phys_input_0"
+    assert roro.value("select", "Motor Close (Half 1)") == "phys_relay_1"
+    assert roro.value("select", "Unsafe Condition Action") == "auto_close"
+    assert roro.value("number", "Warning Delay") == pytest.approx(4.0)
+
+
+# --- BUG-1: an aborted sequence must give the previous status back -------------------------
+async def test_aborted_close_keeps_previous_status(roro):
+    await apply_profile(roro, SINGLE)
+    await roro.switch("Require Mount Parked", True)
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+
+    await roro.sim_input(6, False)
+    await roro.settle(0.6)
+    roro.cover_close()
+    await roro.wait_alarm("ERROR: Mount Not Parked!", timeout=5)
+    await roro.settle(0.5)
+
+    assert roro.status() == "OPEN"  # roof is still open, auto-close must stay armed
+
+
+async def test_aborted_open_keeps_previous_status(roro):
+    await apply_profile(roro, SINGLE, unsafe_action="prevent_open")
+    await roro.sim_input(5, True)
+    await roro.settle(0.6)
+    roro.cover_open()
+    await roro.wait_alarm("ERROR: Unsafe Condition!", timeout=5)
+    await roro.settle(0.5)
+
+    assert roro.status() == "CLOSED"
+
+
+async def test_aborted_close_without_limit_switches_keeps_previous_status(roro):
+    """Without limit switches the status cannot follow the hardware, so restoring it is essential."""
+    await apply_profile(roro, SINGLE, mark_closed=False)
+    await roro.select("Limit Open (Half 1)", "none")
+    await roro.select("Limit Close (Half 1)", "none")
+    await roro.switch("Require Mount Parked", True)
+    await roro.press("Override: Mark Roof as OPEN")
+    await roro.wait_status("OPEN", timeout=3)
+
+    await roro.sim_input(6, False)
+    await roro.settle(0.6)
+    roro.cover_close()
+    await roro.wait_alarm("ERROR: Mount Not Parked!", timeout=5)
+    await roro.settle(0.5)
+
+    assert roro.status() == "OPEN"
+
+
+# --- BUG-2: the status follows the limit switches ------------------------------------------
+async def test_status_after_reboot_with_open_roof(roro):
+    await apply_profile(roro, SINGLE)
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+
+    await roro.restart(RORO_SIM_POS=1.0)
+
+    await roro.wait_status("OPEN", timeout=5)
+
+
+async def test_status_after_reboot_with_closed_roof(roro):
+    await apply_profile(roro, SINGLE)
+
+    await roro.restart()
+
+    await roro.wait_status("CLOSED", timeout=5)
+
+
+async def test_rain_after_reboot_closes_the_open_roof(roro):
+    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+
+    await roro.restart(RORO_SIM_POS=1.0)
+    await roro.sim_input(5, True)  # rain
+
+    await roro.wait_status("CLOSED", timeout=30)
+
+
+async def test_dual_roof_is_open_only_when_both_halves_are_open(roro):
+    await apply_profile(roro, DUAL_SYNC)
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+
+    await roro.restart(RORO_SIM_POS=1.0, RORO_SIM_POS_H2=0.5)  # H2 stands halfway
+    await roro.settle(1.0)
+    assert roro.status() == "INTERMEDIATE"
+
+    await roro.restart(RORO_SIM_POS=1.0)  # both halves open
+    await roro.wait_status("OPEN", timeout=5)
+
+
+async def test_status_follows_the_limit_switch_after_a_stop(roro):
+    """E-STOP at the end of the travel: the roof stands on the limit, so the status is not 'STOPPED'."""
+    await apply_profile(roro, SINGLE)
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+
+    await roro.sim_input(4, True)
+    await roro.wait_alarm("E-STOP ACTIVE", timeout=3)
+
+    await roro.wait_status("OPEN", timeout=3)  # follows the limit switch after the settling time
+    assert roro.alarm() == "E-STOP ACTIVE"  # the lock stays visible
+
+
+# --- BUG-3: NC polarity applies to the E-STOP and the wall buttons -------------------------
+async def test_nc_estop_triggers_when_the_contact_opens(roro):
+    await apply_profile(roro, SINGLE)
+    await roro.switch("Input 4 - Normally Closed", True)
+
+    await roro.sim_input(4, True)  # healthy NC loop: contact closed, input active
+    await roro.settle(0.6)
+    assert roro.alarm() != "E-STOP ACTIVE"
+
+    await roro.sim_input(4, False)  # contact opens: E-STOP pressed or wire broken
+    await roro.wait_alarm("E-STOP ACTIVE", timeout=3)
+
+
+async def test_nc_estop_does_not_trigger_when_the_loop_closes_again(roro):
+    await apply_profile(roro, SINGLE)
+    await roro.switch("Input 4 - Normally Closed", True)
+    await roro.sim_input(4, True)
+    await roro.sim_input(4, False)
+    await roro.wait_alarm("E-STOP ACTIVE", timeout=3)
+    await roro.press("Reset E-STOP Lockout")
+    await roro.wait_status("CLOSED", timeout=3)  # roof stands on the close limit
+
+    await roro.sim_input(4, True)  # loop closed again: no new E-STOP
+    await roro.settle(0.6)
+
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+
+
+async def test_nc_wall_button_acts_when_its_contact_opens(roro):
+    await apply_profile(roro, SINGLE)
+    await roro.switch("Input 7 - Normally Closed", True)
+
+    await roro.sim_input(7, True)  # NC contact closed: idle
+    await roro.settle(0.6)
+    assert all(not roro.relay(n) for n in range(8))
+    assert roro.status() == "CLOSED"
+
+    await roro.sim_input(7, False)  # contact opens: wall button "pressed"
+    await roro.wait_status("OPEN", timeout=20)

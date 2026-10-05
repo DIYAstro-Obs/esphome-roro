@@ -78,14 +78,46 @@ async def test_stop_command_halts_the_roof(roro):
     assert 0.0 < roro.position(1) < 1.0
 
 
-async def test_limit_not_reached_is_reported(roro):
+async def test_roof_jammed_midway_is_reported(roro):
     await apply_profile(roro, SINGLE)
-    await roro.switch("Sim Stuck", True)  # roof jams, the open limit is never reached
+
+    roro.cover_open()
+    await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 10, "motor running")
+    await roro.settle(1.0)
+    await roro.switch("Sim Stuck", True)  # roof jams halfway, the open limit is never reached
+
+    await roro.wait_alarm("ERROR: Limit Not Reached!", timeout=15)
+    await roro.wait_stopped()  # not on a limit switch: INTERMEDIATE
+    assert all_relays_off(roro)
+    assert 0.0 < roro.position(1) < 1.0
+
+
+async def test_roof_that_never_leaves_the_limit_stays_closed(roro):
+    await apply_profile(roro, SINGLE)
+    await roro.switch("Sim Stuck", True)  # roof does not move at all
 
     roro.cover_open()
     await roro.wait_alarm("ERROR: Limit Not Reached!", timeout=15)
-    await roro.wait_stopped()
+    await roro.settle(0.5)
+    assert roro.status() == "CLOSED"  # the close limit switch still reports the roof as closed
     assert all_relays_off(roro)
+
+
+async def test_stop_right_after_start_raises_no_drift_warning(roro):
+    """The limit switches are polled every 250 ms: a stop just after the roof left the limit must not
+    produce a 'drifted from limit' warning (and must not replace the E-STOP alarm)."""
+    await apply_profile(roro, SINGLE)
+
+    for _ in range(3):
+        roro.cover_open()
+        await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 10, "motor running")
+        roro.cover_stop()
+        await roro.settle(1.2)
+        assert "drifted" not in (roro.alarm() or ""), roro.alarm()
+        assert all_relays_off(roro)
+
+        roro.cover_close()
+        await roro.wait_status("CLOSED", timeout=20)
 
 
 async def test_estop_stops_and_locks_until_reset(roro):

@@ -39,9 +39,9 @@ def _inputs() -> str:
         out += f"""  - platform: template
     name: "Hardware Input {n}"
     id: phys_input_{n}
-    on_press:
+    on_state:
       then:
-        - lambda: 'id(handle_input_press).execute({n});'
+        - lambda: 'id(handle_input_change).execute({n}, x);'
 """
     return out
 
@@ -85,13 +85,16 @@ esphome:
   on_boot:
     priority: 800
     then:
-      # RORO_SIM_POS=0..1 lets a test restart the program with the roof already open
+      # RORO_SIM_POS=0..1 lets a test restart the program with the roof already open;
+      # RORO_SIM_POS_H2 overrides the position of the second half
       - lambda: |-
           const char *p = getenv("RORO_SIM_POS");
           if (p != nullptr) {{
             id(sim_pos_h1) = atof(p);
             id(sim_pos_h2) = atof(p);
           }}
+          const char *p2 = getenv("RORO_SIM_POS_H2");
+          if (p2 != nullptr) id(sim_pos_h2) = atof(p2);
 
 globals:
   - id: sim_pos_h1

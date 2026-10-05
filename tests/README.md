@@ -39,25 +39,27 @@ The simulation uses port 6053, run only one pytest process at a time.
 | `roro.py` | Test client: process start/restart, entity access, waiting, relay interlock check |
 | `profiles.py` | Installation profiles (roof mode, drive mode) applied through the `cfg_*` entities |
 | `test_roof_motion.py` | Regular behaviour: open/close, stagger, stop, E-STOP, unsafe, auto-close, wall button |
-| `test_known_bugs.py` | Known bugs as tests of the desired behaviour (`xfail(strict=True)`) |
+| `test_regressions.py` | Regression tests for the bugs found in the review (status after aborts and reboots, NC inputs) |
 | `ci/` | Dummy secrets and build variants for the firmware compile (CI and local) |
 | `run_checks.py` | Local runner (started by `scripts/check.ps1`): firmware compile + tests in WSL |
 
 Simulated wiring (relays 0/1 = H1 open/close, 2/3 = H2; inputs 0/1 = H1 limits open/close, 2/3 = H2,
 4 = E-STOP, 5 = rain, 6 = mount parked, 7 = wall button open) is documented in `profiles.py`.
 Inputs 4..7 are driven by the `Sim Input N` switches, `Sim Stuck` jams the roof, and
-`RORO_SIM_POS=<0..1>` presets the roof position when the program is restarted.
+`RORO_SIM_POS=<0..1>` presets the roof position when the program is restarted (`RORO_SIM_POS_H2`
+overrides the second half).
 
-## Known bugs
+## Regression tests
 
-`test_known_bugs.py` documents three bugs as tests of the desired behaviour. They are marked
-`xfail(strict=True)`: the suite stays green today, and a fixed bug turns its test red until the marker
-is removed, so the test stays as a regression guard.
+`test_regressions.py` guards three bugs found in the review of 2026-10-05, all fixed:
 
-* **BUG-1** An aborted sequence (unsafe condition, mount not parked) leaves the status on `Pre-Check...`.
-* **BUG-2** After a reboot the status stays `INTERMEDIATE` instead of being derived from the limit switches,
-  so the auto-close watchdog does not act on an open roof (default policy `ignore`).
-* **BUG-3** The NC setting of an input is ignored for E-STOP and wall buttons.
+* **BUG-1** An aborted sequence (unsafe condition, mount not parked) left the status on `Pre-Check...`.
+* **BUG-2** After a reboot the status stayed `INTERMEDIATE` instead of following the limit switches,
+  so the auto-close watchdog did not act on an open roof (default policy `ignore`).
+* **BUG-3** The NC setting of an input was ignored for E-STOP and wall buttons.
+
+For a newly found bug, write the test first and mark it `@pytest.mark.xfail(strict=True, reason="...")`:
+the suite stays green, and once the bug is fixed the test fails with `XPASS(strict)` until the marker is removed.
 
 ## Not covered yet
 

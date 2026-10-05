@@ -1265,15 +1265,33 @@ select:
       then:
         - lambda: 'id(global_cfg_mount_parked) = id(cfg_mount_parked).active_index().value_or(0);'
 
-# --- 4. INPUT PRESS HANDLER ---
-# Central handler called by every phys_input on_press.
-# Checks which special functions (E-STOP, wall buttons) are assigned to this input.
+# --- 4. INPUT CHANGE HANDLER ---
+# Central handler called by every phys_input on_state (raw = state of the physical input).
+# Applies the NC polarity of the input (same XOR as the limit/unsafe evaluation below), so
+# "active" means "pressed / triggered" for NO and NC wiring alike, and reacts to the edge
+# into the active state. Then checks which special functions (E-STOP, wall buttons) are
+# assigned to this input. An NC E-STOP therefore triggers when its loop opens (button pressed,
+# wire broken, or loop already open at boot) and not while the loop is closed.
 script:
-  - id: handle_input_press
+  - id: handle_input_change
     parameters:
       input_index: int
+      raw: bool
     then:
       - lambda: |-
+          bool nc = false;
+          switch (input_index) {
+            case 0: nc = id(global_cfg_input_0_nc); break;
+            case 1: nc = id(global_cfg_input_1_nc); break;
+            case 2: nc = id(global_cfg_input_2_nc); break;
+            case 3: nc = id(global_cfg_input_3_nc); break;
+            case 4: nc = id(global_cfg_input_4_nc); break;
+            case 5: nc = id(global_cfg_input_5_nc); break;
+            case 6: nc = id(global_cfg_input_6_nc); break;
+            case 7: nc = id(global_cfg_input_7_nc); break;
+          }
+          if (!(raw ^ nc)) return;  // not active (released / NC loop closed)
+
           std::string idx = "phys_input_" + std::to_string(input_index);
 
           if (id(cfg_estop).current_option() == idx) {

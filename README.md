@@ -11,7 +11,8 @@ Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
 - Configurable NC/NO input polarity per physical input
 - 4 unsafe inputs with arming delay and cooldown (rain, wind, power failure, etc.)
 - Auto-close watchdog when unsafe condition detected
-- Configurable E-STOP and wall buttons
+- Configurable E-STOP (latching, with reset button) and wall buttons
+- Roof status follows the limit switches, also after a reboot
 - Mount parked check before closing
 - Warning siren with configurable delay
 - 8 auxiliary relay outputs with configurable startup states
@@ -69,11 +70,11 @@ flowchart TD
     subgraph SEQ_OPEN["sequence_open_roof"]
         O1["STEP 1: Pre-Check\nStatus → Pre-Check..."]
         O1 --> O1A{"cfg_unsafe_action\n= prevent_open/both\nUND unsafe aktiv?"}
-        O1A -->|ja| O_ERR1["Status → ERROR: Unsafe Condition!"]:::error
+        O1A -->|ja| O_ERR1["Alarm → ERROR: Unsafe Condition!\nStatus → wie vor dem Pre-Check"]:::error
         O1A -->|nein| O2
 
         O2{"STEP 2: Safety Guard\nKein Limit UND\nkein Travel Time?"}
-        O2 -->|ja| O_ERR2["Status → ERROR: No Limit + No Travel Time!"]:::error
+        O2 -->|ja| O_ERR2["Alarm → ERROR: No Limit + No Travel Time!\nStatus → wie vor dem Pre-Check"]:::error
         O2 -->|nein| O3
 
         O3["STEP 3: Warning Siren\nStatus → Warning...\n─────────────────\ncfg_enable_siren=off → kein Ton\ncfg_siren=none → kein Relay\nwarning_delay=0 → sofort"]
@@ -94,18 +95,18 @@ flowchart TD
         O8{"STEP 8: Auswertung\nLimit konfiguriert?"}
         O8 -->|Kein Limit\nkonfiguriert| O_OK["Status → OPEN ✓"]:::ok
         O8 -->|Limit konfiguriert\nund erreicht| O_OK
-        O8 -->|Limit konfiguriert\nnicht erreicht| O_ERR3["Status → ERROR: Limit Not Reached!"]:::error
+        O8 -->|Limit konfiguriert\nnicht erreicht| O_ERR3["Alarm → ERROR: Limit Not Reached!\nStatus → STOPPED"]:::error
     end
 
     %% ── CLOSE Sequence ───────────────────────────────────────
     subgraph SEQ_CLOSE["sequence_close_roof"]
         C1["STEP 1: Pre-Check\nStatus → Pre-Check..."]
         C1 --> C1A{"cfg_require_parked=on\nUND mount NOT parked?"}
-        C1A -->|ja| C_ERR1["Status → ERROR: Mount Not Parked!"]:::error
+        C1A -->|ja| C_ERR1["Alarm → ERROR: Mount Not Parked!\nStatus → wie vor dem Pre-Check"]:::error
         C1A -->|nein| C2
 
         C2{"STEP 2: Safety Guard\nKein Limit UND\nkein Travel Time?"}
-        C2 -->|ja| C_ERR2["Status → ERROR: No Limit + No Travel Time!"]:::error
+        C2 -->|ja| C_ERR2["Alarm → ERROR: No Limit + No Travel Time!\nStatus → wie vor dem Pre-Check"]:::error
         C2 -->|nein| C3
 
         C3["STEP 3: Warning Siren\nStatus → Warning...\n(identisch zu OPEN)"]
@@ -126,23 +127,39 @@ flowchart TD
         C8{"STEP 8: Auswertung\nLimit konfiguriert?"}
         C8 -->|Kein Limit\nkonfiguriert| C_OK["Status → CLOSED ✓"]:::ok
         C8 -->|Limit konfiguriert\nund erreicht| C_OK
-        C8 -->|Limit konfiguriert\nnicht erreicht| C_ERR3["Status → ERROR: Limit Not Reached!"]:::error
+        C8 -->|Limit konfiguriert\nnicht erreicht| C_ERR3["Alarm → ERROR: Limit Not Reached!\nStatus → STOPPED"]:::error
     end
 
     %% ── Cover Status ─────────────────────────────────────────
     O_OK --> COVER_STATE
     C_OK --> COVER_STATE
     subgraph COVER_STATE["Cover Entity (HA)"]
-        CS{"combined_limit\nStatus?"}
-        CS -->|close = true| COVER_CLOSED["COVER_CLOSED"]
-        CS -->|open = true| COVER_OPEN["COVER_OPEN"]
-        CS -->|keines| COVER_UNK["UNKNOWN"]
+        CS{"Endschalter\n(dual: beide Hälften)"}
+        CS -->|close aktiv| COVER_CLOSED["COVER_CLOSED\nStatus → CLOSED"]
+        CS -->|open aktiv| COVER_OPEN["COVER_OPEN\nStatus → OPEN"]
+        CS -->|keiner| COVER_UNK["Position 0.5\nStatus → INTERMEDIATE"]
     end
 
     %% ── Styles ───────────────────────────────────────────────
     classDef error fill:#c0392b,color:#fff,stroke:#922b21
     classDef ok fill:#27ae60,color:#fff,stroke:#1e8449
 ```
+
+## Status, Alarm and E-STOP
+
+The device reports the roof through the cover `Observatory Roof` and two text sensors, `Observatory Status` and `Alarm Status`. The status says **where the roof is**, the alarm says **why something did not happen**.
+
+| Status | Meaning |
+|--------|---------|
+| `OPEN` / `CLOSED` | Roof is on the open / close limit switch (dual modes: both halves). Without limit switches the end of a successful travel sets it. |
+| `INTERMEDIATE` | Roof is on no limit switch: stopped halfway, moved by hand, or unknown after a reboot without limit switches. |
+| `Pre-Check...`, `Warning...`, `Opening...`, `Closing...` | A sequence is running. |
+| `CLOSING` | The auto-close watchdog has started a close. |
+| `STOPPED` | Transient after a stop, E-STOP or error; the controller turns it into `INTERMEDIATE` or, on a limit switch, into `OPEN` / `CLOSED`. |
+
+- **With limit switches the status follows the hardware**, also after a reboot, after a stop at the end of the travel, after an aborted sequence or when the roof was moved by hand. The buttons `Override: Mark Roof as OPEN/CLOSED` therefore only matter without limit switches (see "Operating without Limit Switches").
+- **An aborted sequence gives the previous status back.** The reason is in `Alarm Status`: `ERROR: Unsafe Condition!`, `ERROR: Mount Not Parked!`, `ERROR: No Limit + No Travel Time!`, `E-STOP ACTIVE`; a limit that is not reached in time gives `ERROR: Limit Not Reached!`. `Auto-Close: Unsafe!` marks an automatic close, `WARNING: Roof drifted from ... limit!` a roof that left a limit switch while idle.
+- **E-STOP** (`cfg_estop`): stops all motors, locks the roof and shows `E-STOP ACTIVE`. While locked, open and close requests are refused until `Reset E-STOP Lockout` is pressed. The lock is not stored: after a reboot it is cleared, but an E-STOP input that is still active at boot triggers again. The input follows its NC/NO setting (see "Input Polarity"), so a wire break in an NC loop triggers the E-STOP.
 
 ## Configuration
 
@@ -201,6 +218,8 @@ Each physical input can be configured as:
 - **NO** (Normally Open, default) — input is active when closed/high
 - **NC** (Normally Closed) — input is active when open/low (inverted)
 
+The setting applies to every function assigned to the input: limit switches, unsafe inputs, mount parked, E-STOP and wall buttons. An NC E-STOP or wall button acts when its loop **opens** (button pressed or wire broken), not while the loop is closed.
+
 ---
 
 ### Limit Switch Logic
@@ -219,7 +238,7 @@ If no limit switch is configured: travel time expiry counts as success.
 > [!WARNING]
 > **Operating without Limit Switches**
 > It is technically possible to operate the roof without any limit switches (e.g. for garage door motors with internal mechanical limits). However, doing this is **highly discouraged for an autonomous observatory**.
-> Without physical limit switches, the controller will be completely blind regarding the true position of the roof. Furthermore, after a power outage, the controller is unable to restore the "OPEN" state, which means the **Auto-Close Watchdog will NOT trigger during rain or other unsafe conditions!**
+> Without physical limit switches, the controller will be completely blind regarding the true position of the roof. Furthermore, after a power outage, the controller is unable to restore the "OPEN" state (the status becomes `INTERMEDIATE`), which means the **Auto-Close Watchdog will NOT trigger during rain or other unsafe conditions** unless `cfg_unknown_policy` is `treat_as_open`. With limit switches the status is derived from them again after a reboot.
 
 ---
 
@@ -232,7 +251,7 @@ If no limit switch is configured: travel time expiry counts as success.
 | `cfg_travel_time_open_h2` | 5–300 s | Measured travel time for H2 opening. |
 | `cfg_travel_time_close_h2` | 5–300 s | Measured travel time for H2 closing. |
 | `cfg_stagger_delay` | 0–30 s | Delay between H1 and H2 start in `dual_stagger` mode. |
-| `cfg_warning_delay` | 0–30 s | Siren duration before movement begins. 0 = no delay. |
+| `cfg_warning_delay` | 0–30 s | Warning time before every movement (status `Warning...`). The siren sounds during it if `cfg_enable_siren` is on; the time runs also without siren. 0 = no delay. |
 | `cfg_impulse_duration_h1` | 100–2000 ms | Length of relay pulse for impulse mode H1. |
 | `cfg_impulse_duration_h2` | 100–2000 ms | Length of relay pulse for impulse mode H2. |
 | `cfg_power_relay_delay` | 0–10 s | Delay after power relay ON (before motor start) and after motor OFF (before power relay OFF). |
@@ -269,7 +288,7 @@ Determines how the Watchdog should behave if an unsafe condition is met while th
 | Option | Description |
 |--------|-------------|
 | `ignore` | Default: Only auto-close if the state is explicitly "OPEN". |
-| `treat_as_open` | Safety-first: Assume the roof is open unless it is hit the CLOSED limit switch. If rain/unsafe is armed, trigger auto-close. |
+| `treat_as_open` | Safety-first: every status other than `CLOSED` (`INTERMEDIATE`, `STOPPED`, an error, or empty) counts as open. If rain/unsafe is armed, trigger auto-close. With limit switches `CLOSED` follows the close limit switch. |
 
 ---
 
@@ -368,7 +387,7 @@ Run `.\scripts\deploy.ps1 -DryRun` first: it prints the target (`user@host:port`
 
 ## Tests
 
-The roof logic is tested without hardware: a simulated roof runs the unchanged core logic on the ESPHome `host` platform, and the tests drive it through the native API (open/close for every roof mode, stagger, stop, E-STOP, unsafe inputs, auto-close, wall button, persisted configuration). Known bugs are kept as `xfail` tests. The simulation needs Linux, so on Windows run `.\scripts\check.ps1` (WSL): it compiles the firmware for the Ethernet and WiFi variants and runs the tests. It is started by hand only, the deploy scripts never run it. The same checks can be started manually on GitHub (Actions tab, workflow "CI", "Run workflow"); they never run automatically. See [tests/README.md](tests/README.md).
+The roof logic is tested without hardware: a simulated roof runs the unchanged core logic on the ESPHome `host` platform, and the tests drive it through the native API (open/close for every roof mode, stagger, stop, E-STOP, unsafe inputs, auto-close, wall button, persisted configuration, status after reboot, NC inputs). The simulation needs Linux, so on Windows run `.\scripts\check.ps1` (WSL): it compiles the firmware for the Ethernet and WiFi variants and runs the tests. It is started by hand only, the deploy scripts never run it. The same checks can be started manually on GitHub (Actions tab, workflow "CI", "Run workflow"); they never run automatically. See [tests/README.md](tests/README.md).
 
 ## Web Interface
 

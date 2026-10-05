@@ -21,9 +21,9 @@ binary_sensor:
     internal: true
     filters:
       - delayed_on: ${debounce_limit_ms}
-    on_press:
+    on_state:
       then:
-        - lambda: 'id(handle_input_press).execute(0);'
+        - lambda: 'id(handle_input_change).execute(0, x);'
 
   - platform: gpio
     name: "Hardware Input 1"
@@ -36,9 +36,9 @@ binary_sensor:
     internal: true
     filters:
       - delayed_on: ${debounce_limit_ms}
-    on_press:
+    on_state:
       then:
-        - lambda: 'id(handle_input_press).execute(1);'
+        - lambda: 'id(handle_input_change).execute(1, x);'
 
   - platform: gpio
     name: "Hardware Input 2"
@@ -51,9 +51,9 @@ binary_sensor:
     internal: true
     filters:
       - delayed_on: ${debounce_limit_ms}
-    on_press:
+    on_state:
       then:
-        - lambda: 'id(handle_input_press).execute(2);'
+        - lambda: 'id(handle_input_change).execute(2, x);'
 
   - platform: gpio
     name: "Hardware Input 3"
@@ -66,9 +66,9 @@ binary_sensor:
     internal: true
     filters:
       - delayed_on: ${debounce_limit_ms}
-    on_press:
+    on_state:
       then:
-        - lambda: 'id(handle_input_press).execute(3);'
+        - lambda: 'id(handle_input_change).execute(3, x);'
 
   - platform: gpio
     name: "Hardware Input 4"
@@ -81,9 +81,9 @@ binary_sensor:
     internal: true
     filters:
       - delayed_on: ${debounce_limit_ms}
-    on_press:
+    on_state:
       then:
-        - lambda: 'id(handle_input_press).execute(4);'
+        - lambda: 'id(handle_input_change).execute(4, x);'
 
   - platform: gpio
     name: "Hardware Input 5"
@@ -96,9 +96,9 @@ binary_sensor:
     internal: true
     filters:
       - delayed_on: ${debounce_limit_ms}
-    on_press:
+    on_state:
       then:
-        - lambda: 'id(handle_input_press).execute(5);'
+        - lambda: 'id(handle_input_change).execute(5, x);'
 
   - platform: gpio
     name: "Hardware Input 6"
@@ -111,9 +111,9 @@ binary_sensor:
     internal: true
     filters:
       - delayed_on: ${debounce_limit_ms}
-    on_press:
+    on_state:
       then:
-        - lambda: 'id(handle_input_press).execute(6);'
+        - lambda: 'id(handle_input_change).execute(6, x);'
 
   - platform: gpio
     name: "Hardware Input 7"
@@ -126,9 +126,9 @@ binary_sensor:
     internal: true
     filters:
       - delayed_on: ${debounce_limit_ms}
-    on_press:
+    on_state:
       then:
-        - lambda: 'id(handle_input_press).execute(7);'
+        - lambda: 'id(handle_input_change).execute(7, x);'
 
 # --- 2. SWITCHES (Physical Relays) ---
 # Physical Outputs: Raw hardware relays (PCF8574 @ output address)

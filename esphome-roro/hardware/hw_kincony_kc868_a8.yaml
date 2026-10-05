@@ -36,7 +36,8 @@ one_wire:
     pin: GPIO14
 
 # 5b. Additional GPIO pins for features
-# GPIO32: Used by features/rain_real.yaml for hardware rain sensor
+# GPIO32: Free (formerly planned for a hardware rain sensor; rain is wired to an input
+#         that is mapped as an unsafe input instead)
 # GPIO33: Reserved for future use
 
 # =========================================================

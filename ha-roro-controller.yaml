@@ -3,7 +3,6 @@ substitutions:
 
   # === Debounce Timings ===
   debounce_limit_ms: "50ms"
-  debounce_safety_ms: "500ms"
 
   # === Logging ===
   log_level: "DEBUG"  # Für Produktion: WARN

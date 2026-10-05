@@ -1,6 +1,6 @@
 # Observatory Roof Controller — Logik-Dokumentation
 
-Stand: 2026-03-30 · Abgeleitet aus `esphome-roro/core/logic_observatory.yaml` und `esphome-roro/core/io_routing.yaml`
+Stand: 2026-10-05 · Abgeleitet aus `esphome-roro/core/logic_observatory.yaml` und `esphome-roro/core/io_routing.yaml`
 
 ---
 
@@ -12,8 +12,8 @@ Alle Schichten kommunizieren ausschließlich über das virtuelle Interface (`log
 ```mermaid
 flowchart TB
     HA["Home Assistant / MQTT\ncover_observatory_roof"]
-    WB["phys_input_0..7\n(on_press)"]
-    HIP["handle_input_press\nio_routing.yaml"]
+    WB["phys_input_0..7\n(on_state)"]
+    HIP["handle_input_change\n(NC-bereinigt)\nio_routing.yaml"]
     SOR["sequence_open_roof"]
     SCR["sequence_close_roof"]
     SAM["stop_all_motors"]
@@ -71,11 +71,11 @@ flowchart TD
     ABORT_O(["ABORT\nalready open"])
     U1{"cfg_unsafe_action ==\nprevent_open oder\nprevent_and_close?"}
     U2{"any unsafe_input\n1..4 armed?"}
-    ABORT_U(["ABORT\nalarm = ERROR: Unsafe Condition!"])
+    ABORT_U(["ABORT\nalarm = ERROR: Unsafe Condition!\nstatus = vorheriger Status"])
     SG{"H1: limit ODER\ntravel_time > 0?"}
-    ABORT_SG(["ABORT\nalarm = ERROR: No Limit + No Travel Time!"])
+    ABORT_SG(["ABORT\nalarm = ERROR: No Limit + No Travel Time!\nstatus = vorheriger Status"])
     SG2{"roof_mode != single:\nH2: limit ODER\ntravel_time > 0?"}
-    ABORT_SG2(["ABORT\nalarm = ERROR: No Limit H2 + No Travel Time!"])
+    ABORT_SG2(["ABORT\nalarm = ERROR: No Limit H2 + No Travel Time!\nstatus = vorheriger Status"])
     S3["STEP 3: Warnsirene\n(wenn cfg_enable_siren=ON)\ndelay warning_delay s\n→ 0s = sofortiger Pass-through"]
     S4["STEP 4\nroof_moving = true\neval_limit_open_h1\neval_limit_open_h2"]
     S5["STEP 5: start_motors_open\nstatus = Opening..."]
@@ -107,6 +107,11 @@ flowchart TD
     E2 -->|nein| ERR
 ```
 
+> **Status bei Abbruch:** Vor den Prüfungen (STEP 1 und 2) merkt sich die Sequenz den aktuellen Status
+> (`status_before_check`) und setzt "Pre-Check...". Bricht sie in diesen Schritten ab, schreibt sie den vorherigen
+> Status zurück. Der Grund steht nur im Alarm (`Alarm Status`). So bleibt der Status nie auf "Pre-Check..." hängen
+> und der Auto-Close-Watchdog sieht weiter den echten Dachzustand.
+
 ### Timeout-Berechnung (Step 6 — OPEN)
 
 | `cfg_roof_mode` | Timeout für Step 6 |
@@ -133,7 +138,7 @@ flowchart TD
     ABORT_C(["ABORT\nalready closed"])
     MP{"cfg_require_parked\n== ON?"}
     MP2{"mount_parked\n== true?"}
-    ABORT_MP(["ABORT\nalarm = ERROR: Mount Not Parked!"])
+    ABORT_MP(["ABORT\nalarm = ERROR: Mount Not Parked!\nstatus = vorheriger Status"])
     SG["STEP 2: Safety Guard\n(identisch zu OPEN\nbut für close limits/travel_time)"]
     S3["STEP 3: Warnsirene\n(identisch zu OPEN)"]
     S4["STEP 4\nroof_moving = true\neval_limit_close_h1\neval_limit_close_h2"]
@@ -368,7 +373,7 @@ flowchart TD
     A2 -->|nein| A3
     A3 -->|OPEN| UCHK
     A3 -->|CLOSED| SKIP
-    A3 -->|sonst: leer / STOPPED / ERROR| A4
+    A3 -->|sonst: leer / INTERMEDIATE / STOPPED / ERROR| A4
     A4 -->|ignore| SKIP
     A4 -->|treat_as_open| UCHK
     UCHK -->|nein| SKIP
@@ -381,8 +386,10 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    INPUT(["phys_input_N\non_press"])
-    HIP["handle_input_press N\n(io_routing.yaml)"]
+    INPUT(["phys_input_N\non_state (raw)"])
+    HIP["handle_input_change N, raw\n(io_routing.yaml)"]
+    ACT{"raw XOR NC-Schalter\n(Input N - Normally Closed)\n= aktiv?"}
+    NOACT(["nicht aktiv: kein Effekt\n(Taster losgelassen /\nNC-Schleife geschlossen)"])
     ES{"cfg_estop ==\nphys_input_N?"}
     WB{"cfg_wall_open oder\nwall_close == phys_input_N?"}
     WBO(["sequence_open_roof\nauslösen"])
@@ -394,7 +401,9 @@ flowchart TD
     CLEARED(["estop_locked = false\nstatus = STOPPED\nNeuer Open/Close möglich"])
 
     INPUT --> HIP
-    HIP --> ES
+    HIP --> ACT
+    ACT -->|nein| NOACT
+    ACT -->|ja| ES
     ES -->|ja| ESTOP_ACT
     ES -->|nein| WB
     WB -->|wall_open| WBO
@@ -404,6 +413,12 @@ flowchart TD
     LOCKED --> RESET
     RESET --> CLEARED
 ```
+
+> **NC-Verdrahtung:** Mit "Input N - Normally Closed" gilt der Eingang als betätigt, wenn die Schleife **öffnet**
+> (Taster gedrückt, Drahtbruch oder beim Booten bereits offene Schleife). Ausgewertet wird der Wechsel in den
+> aktiven Zustand; die Entprellung (`delayed_on`) wirkt nur beim Einschalten des rohen Eingangs, das Öffnen einer
+> NC-Schleife wird also sofort erkannt. Nach dem Stopp folgt der Status wieder den Endschaltern (Abschnitt 13), der
+> Grund bleibt im Alarm (`E-STOP ACTIVE`), bis eine Sequenz ihn löscht.
 
 ---
 
@@ -441,10 +456,10 @@ flowchart TD
     START(["Cover Lambda\nkontinuierlich"])
     MOVING{"status == Opening..\nClosing..\nWarning..\nPre-Check..?"}
     SKIP(["return {} — keine Änderung\nSequenz-publish_state ist Source of Truth"])
-    LIM_C{"combined_limit_close\n== true?"}
-    POS0(["position = CLOSED = 0.0"])
-    LIM_O{"combined_limit_open\n== true?"}
-    POS1(["position = OPEN = 1.0"])
+    LIM_C{"combined_limit_close H1\n(dual: UND H2) == true?"}
+    POS0(["position = CLOSED = 0.0\nstatus = CLOSED (falls anders)"])
+    LIM_O{"combined_limit_open H1\n(dual: UND H2) == true?"}
+    POS1(["position = OPEN = 1.0\nstatus = OPEN (falls anders)"])
     NOLIM_C{"Keine Close-Limits\nkonfiguriert UND\nstatus == CLOSED?"}
     NOLIM_O{"Keine Open-Limits\nkonfiguriert UND\nstatus == OPEN?"}
     DRIFT{"Drift-Erkennung:\nStatus war OPEN/CLOSED\naber kein Limit aktiv"}
@@ -467,6 +482,19 @@ flowchart TD
     DRIFT -->|status war CLOSED| WARN2
     DRIFT -->|STOPPED oder leer| INT
 ```
+
+> **Der Status folgt den Endschaltern.** Ist ein Endschalter aktiv (in den Zwei-Hälften-Modi beide Hälften), setzt
+> das Lambda den Status auf "OPEN" bzw. "CLOSED", auch nach einem Neustart (Status vorher leer), nach einem Stopp
+> oder E-STOP am Endschalter, nach einem abgebrochenen Ablauf oder wenn das Dach von Hand bewegt wurde. Die
+> Override-Buttons ("Mark Roof as OPEN/CLOSED") wirken deshalb nur ohne Endschalter. Ohne Endschalter lässt sich der
+> Zustand nach einem Neustart nicht ermitteln (Status "INTERMEDIATE"), dann entscheidet `cfg_unknown_policy`.
+>
+> **Beruhigungszeit:** Die Endschalter werden nur alle 250 ms abgefragt und zeigen direkt nach einem Stopp noch die
+> alte Position. Deshalb wertet das Lambda 600 ms nach jedem `stop_all_motors` (und in den ersten 600 ms nach dem
+> Booten) weder den Status noch eine Drift aus. Ein Drift-Hinweis ersetzt außerdem nie den Alarm `E-STOP ACTIVE`.
+>
+> **"STOPPED" ist nur ein Übergangsstatus:** Steht das Dach nach einem Stopp nicht auf einem Endschalter, macht das
+> Lambda sofort "INTERMEDIATE" daraus; steht es auf einem, den passenden Endstatus.
 
 ---
 
