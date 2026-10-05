@@ -1,0 +1,47 @@
+# =========================================================
+# KINCONY KC868-A8 HARDWARE DEFINITION
+# This file defines the hardware-specific components and
+# includes the configuration for the virtual interface.
+# =========================================================
+
+# --- 1. NETWORK INTERFACE ---
+# Not defined here. Ethernet (LAN8720) or WiFi is selected in main.yaml
+# via the packages in network/ (exactly one of them).
+
+# --- 2. CORE I2C BUS ---
+# Required for PCF8574 expanders and INA219 current sensor
+i2c:
+  sda: 4
+  scl: 5
+  scan: true
+  id: bus_a
+
+# --- 3. I2C PORT EXPANDERS (PCF8574) ---
+pcf8574:
+  - id: "pcf8574_hub_out_1"  # Relays (Outputs)
+    address: 0x24
+  - id: "pcf8574_hub_in_1"   # Optocouplers (Inputs)
+    address: 0x22
+
+# --- 4. HARDWARE CONFIGURATION + VIRTUAL INTERFACE ---
+# NOTE: Physical I/O, config selects, and virtual template entities
+# are included via the packages system in main.yaml
+
+# --- 5. AUXILIARY COMPONENTS ---
+# These are additional features not part of the core roof control
+
+# 5a. One-wire bus (for DS18B20 temperature sensors, etc.)
+one_wire:
+  - platform: gpio
+    pin: GPIO14
+
+# 5b. Additional GPIO pins for features
+# GPIO32: Used by features/rain_real.yaml for hardware rain sensor
+# GPIO33: Reserved for future use
+
+# =========================================================
+# NOTES:
+# - All roof control is done through the virtual interface (logical_*)
+# - Configure which physical I/O to use via Home Assistant UI
+# - See hw_kincony_kc868_a8_config.yaml for available options
+# =========================================================

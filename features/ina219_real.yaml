@@ -1,0 +1,17 @@
+# =========================================================
+# FEATURE: REAL I2C CURRENT SENSOR
+# =========================================================
+# Note: The I2C bus (bus_a) is already defined in the 
+# hardware package (hw_kincony_kc868_a8.yaml).
+
+sensor:
+  - platform: ina219
+    address: 0x40 # Ensure this matches your INA219 module
+    i2c_id: bus_a # Tell the sensor to use the KinCony I2C bus
+    current:
+      name: "Motor Current"
+      id: sensor_motor_current
+      unit_of_measurement: "A"
+      accuracy_decimals: 2
+      entity_category: diagnostic
+    update_interval: 0.1s

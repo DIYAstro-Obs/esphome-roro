@@ -1,0 +1,335 @@
+# HA-RoRo-Controller
+
+ESPHome-based roll-off roof controller for astronomical observatories.
+Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
+
+## Features
+
+- Single and dual-half roof support (sync, stagger)
+- Motor modes: dual relay (H-bridge) or impulse (garage door style)
+- Configurable limit switches per half (primary, aux, or/and logic)
+- Configurable NC/NO input polarity per physical input
+- 4 unsafe inputs with arming delay and cooldown (rain, wind, power failure, etc.)
+- Auto-close watchdog when unsafe condition detected
+- Configurable E-STOP and wall buttons
+- Mount parked check before closing
+- Warning siren with configurable delay
+- 8 auxiliary relay outputs with configurable startup states
+- System monitor (heap, uptime, reset reason)
+- OTA update via web interface
+
+## Project Structure
+
+```
+main.yaml                   # Entry point, NVS restore, package includes
+core/
+  config_common.yaml        # Hardware-independent settings (modes, timings, safety)
+  io_routing.yaml           # Virtual interface, input routing, unsafe input logic
+  logic_observatory.yaml    # Roof control sequences and cover entity
+network/
+  ethernet_kincony_kc868_a8.yaml # Ethernet (default)
+  wifi.yaml                      # WiFi (alternative)
+hardware/
+  hw_kincony_kc868_a8.yaml       # KinCony KC868-A8 board configuration
+  hw_kincony_kc868_a8_pins.yaml  # Physical I/O definitions
+features/
+  ina219_real.yaml          # INA219 current sensor (optional)
+  system_monitor.yaml       # ESP32 diagnostics (heap, uptime, reset reason)
+  system_monitor_wifi.yaml  # WiFi diagnostics (optional, WiFi boards only)
+```
+
+## Control Logic
+
+```mermaid
+flowchart TD
+    %% ── Trigger Sources ──────────────────────────────────────
+    HA([HA Cover Entity]) -->|open| SEQ_OPEN
+    HA -->|close| SEQ_CLOSE
+    HA -->|stop| STOP
+    WALL_OPEN([Wall Button Open]) --> SEQ_OPEN
+    WALL_CLOSE([Wall Button Close]) --> SEQ_CLOSE
+    ESTOP([E-STOP Button]) --> STOP
+    WATCHDOG -->|status=OPEN\nunsafe aktiv\nauto_close konfiguriert| SEQ_CLOSE
+
+    %% ── Watchdog ─────────────────────────────────────────────
+    subgraph WATCHDOG_BOX["Watchdog (alle 5s)"]
+        WATCHDOG{{"cfg_unsafe_action\n= auto_close?"}}
+    end
+
+    %% ── Stop All Motors ──────────────────────────────────────
+    STOP["stop_all_motors\n─────────────────\nAlle Scripts stoppen\nAlle Motoren aus\nPower Relays aus\nSirene aus\nroof_moving = false\nStatus → STOPPED"]
+
+    %% ── OPEN Sequence ────────────────────────────────────────
+    subgraph SEQ_OPEN["sequence_open_roof"]
+        O1["STEP 1: Pre-Check\nStatus → Pre-Check..."]
+        O1 --> O1A{"cfg_unsafe_action\n= prevent_open/both\nUND unsafe aktiv?"}
+        O1A -->|ja| O_ERR1["Status → ERROR: Unsafe Condition!"]:::error
+        O1A -->|nein| O2
+
+        O2{"STEP 2: Safety Guard\nKein Limit UND\nkein Travel Time?"}
+        O2 -->|ja| O_ERR2["Status → ERROR: No Limit + No Travel Time!"]:::error
+        O2 -->|nein| O3
+
+        O3["STEP 3: Warning Siren\nStatus → Warning...\n─────────────────\ncfg_enable_siren=off → kein Ton\ncfg_siren=none → kein Relay\nwarning_delay=0 → sofort"]
+        O3 --> O4
+
+        O4["STEP 4: roof_moving = true\nLimits evaluieren"]
+        O4 --> O5
+
+        O5["STEP 5: Motoren starten\nStatus → Opening...\n─────────────────\ndual_relay: Relay ON\nimpulse: Power→Delay→Puls\nstagger_delay: Verzögerung H2\nsingle: nur H1"]
+        O5 --> O6
+
+        O6["STEP 6: Warten auf Endlage\nTimeout = f(travel_time, stagger)"]
+        O6 -->|Endlage erreicht\noder Timeout| O7
+
+        O7["STEP 7: Alle Motoren aus\nPower Relays aus"]
+        O7 --> O8
+
+        O8{"STEP 8: Auswertung\nLimit konfiguriert?"}
+        O8 -->|Kein Limit\nkonfiguriert| O_OK["Status → OPEN ✓"]:::ok
+        O8 -->|Limit konfiguriert\nund erreicht| O_OK
+        O8 -->|Limit konfiguriert\nnicht erreicht| O_ERR3["Status → ERROR: Limit Not Reached!"]:::error
+    end
+
+    %% ── CLOSE Sequence ───────────────────────────────────────
+    subgraph SEQ_CLOSE["sequence_close_roof"]
+        C1["STEP 1: Pre-Check\nStatus → Pre-Check..."]
+        C1 --> C1A{"cfg_require_parked=on\nUND mount NOT parked?"}
+        C1A -->|ja| C_ERR1["Status → ERROR: Mount Not Parked!"]:::error
+        C1A -->|nein| C2
+
+        C2{"STEP 2: Safety Guard\nKein Limit UND\nkein Travel Time?"}
+        C2 -->|ja| C_ERR2["Status → ERROR: No Limit + No Travel Time!"]:::error
+        C2 -->|nein| C3
+
+        C3["STEP 3: Warning Siren\nStatus → Warning...\n(identisch zu OPEN)"]
+        C3 --> C4
+
+        C4["STEP 4: roof_moving = true\nLimits evaluieren"]
+        C4 --> C5
+
+        C5["STEP 5: Motoren starten\nStatus → Closing...\n(identisch zu OPEN, Close-Richtung)"]
+        C5 --> C6
+
+        C6["STEP 6: Warten auf Endlage\nTimeout = f(travel_time, stagger)"]
+        C6 -->|Endlage erreicht\noder Timeout| C7
+
+        C7["STEP 7: Alle Motoren aus\nPower Relays aus"]
+        C7 --> C8
+
+        C8{"STEP 8: Auswertung\nLimit konfiguriert?"}
+        C8 -->|Kein Limit\nkonfiguriert| C_OK["Status → CLOSED ✓"]:::ok
+        C8 -->|Limit konfiguriert\nund erreicht| C_OK
+        C8 -->|Limit konfiguriert\nnicht erreicht| C_ERR3["Status → ERROR: Limit Not Reached!"]:::error
+    end
+
+    %% ── Cover Status ─────────────────────────────────────────
+    O_OK --> COVER_STATE
+    C_OK --> COVER_STATE
+    subgraph COVER_STATE["Cover Entity (HA)"]
+        CS{"combined_limit\nStatus?"}
+        CS -->|close = true| COVER_CLOSED["COVER_CLOSED"]
+        CS -->|open = true| COVER_OPEN["COVER_OPEN"]
+        CS -->|keines| COVER_UNK["UNKNOWN"]
+    end
+
+    %% ── Styles ───────────────────────────────────────────────
+    classDef error fill:#c0392b,color:#fff,stroke:#922b21
+    classDef ok fill:#27ae60,color:#fff,stroke:#1e8449
+```
+
+## Configuration
+
+All settings are configurable via Home Assistant UI under the device's **Configuration** section.
+All values are persisted to NVS flash and survive power cycles.
+
+---
+
+### Roof Mode (`cfg_roof_mode`)
+
+| Option | Description |
+|--------|-------------|
+| `single` | One roof half only. Only H1 motor and limits are used. |
+| `dual_sync` | Two halves start simultaneously. |
+| `dual_stagger` | Two halves start with a configurable delay between them. |
+
+---
+
+### Motor Control Mode (`cfg_control_mode`)
+
+| Option | Description |
+|--------|-------------|
+| `dual_relay` | Standard H-bridge: two relays control direction (open/close). Motor runs until limit or travel time. |
+| `single_impulse` | Garage door style: one relay fires a short pulse to toggle direction. |
+| `dual_impulse` | Garage door style: separate relays for open and close impulse. |
+
+---
+
+### Input Mapping
+
+All physical inputs (0–7) can be freely assigned to logical functions. Multiple functions can share the same input.
+
+| Setting | Description |
+|---------|-------------|
+| `cfg_motor_open / close` | Which relay drives motor H1 open/close |
+| `cfg_motor_open_2 / close_2` | Which relay drives motor H2 open/close |
+| `cfg_power_relay_h1 / h2` | Power relay for impulse mode (energises motor before pulse) |
+| `cfg_limit_open / close` | Primary limit switch for H1 open/close position |
+| `cfg_limit_open_aux / close_aux` | Auxiliary limit switch for H1 (combined with primary via limit logic) |
+| `cfg_limit_open_2 / close_2` | Primary limit switch for H2 |
+| `cfg_limit_open_aux_2 / close_aux_2` | Auxiliary limit switch for H2 |
+| `cfg_estop` | E-STOP input — immediately stops all motion |
+| `cfg_wall_open / close` | Physical wall button to trigger open/close sequence |
+| `cfg_mount_parked` | Input signal indicating telescope mount is in safe parked position |
+| `cfg_siren` | Relay output for warning horn/siren |
+| `cfg_unsafe_1..4` | Unsafe condition inputs (rain, wind, power failure, etc.) |
+| `cfg_aux_switch_1..8` | Freely assignable relay outputs (e.g. lights, dew heaters) |
+
+All inputs default to `none` (not connected / ignored).
+
+---
+
+### Input Polarity (`cfg_input_0..7_nc`)
+
+Each physical input can be configured as:
+- **NO** (Normally Open, default) — input is active when closed/high
+- **NC** (Normally Closed) — input is active when open/low (inverted)
+
+---
+
+### Limit Switch Logic
+
+Applies separately for open and close direction.
+
+| Option | Description |
+|--------|-------------|
+| `primary` | Only the primary limit switch counts (default) |
+| `aux` | Only the auxiliary limit switch counts |
+| `or` | Either primary or auxiliary triggers the limit |
+| `and` | Both primary and auxiliary must trigger (redundancy) |
+
+If no limit switch is configured: travel time expiry counts as success.
+
+> [!WARNING]
+> **Operating without Limit Switches**
+> It is technically possible to operate the roof without any limit switches (e.g. for garage door motors with internal mechanical limits). However, doing this is **highly discouraged for an autonomous observatory**.
+> Without physical limit switches, the controller will be completely blind regarding the true position of the roof. Furthermore, after a power outage, the controller is unable to restore the "OPEN" state, which means the **Auto-Close Watchdog will NOT trigger during rain or other unsafe conditions!**
+
+---
+
+### Timing Settings
+
+| Setting | Range | Description |
+|---------|-------|-------------|
+| `cfg_travel_time_open_h1` | 5–300 s | Measured travel time for H1 opening. Used as timeout. |
+| `cfg_travel_time_close_h1` | 5–300 s | Measured travel time for H1 closing. |
+| `cfg_travel_time_open_h2` | 5–300 s | Measured travel time for H2 opening. |
+| `cfg_travel_time_close_h2` | 5–300 s | Measured travel time for H2 closing. |
+| `cfg_stagger_delay` | 0–30 s | Delay between H1 and H2 start in `dual_stagger` mode. |
+| `cfg_warning_delay` | 0–30 s | Siren duration before movement begins. 0 = no delay. |
+| `cfg_impulse_duration_h1` | 100–2000 ms | Length of relay pulse for impulse mode H1. |
+| `cfg_impulse_duration_h2` | 100–2000 ms | Length of relay pulse for impulse mode H2. |
+| `cfg_power_relay_delay` | 0–10 s | Delay after power relay ON (before motor start) and after motor OFF (before power relay OFF). |
+
+Timeout for a movement = `max(travel_time_h1, stagger_delay + travel_time_h2)`.
+
+---
+
+### Unsafe Inputs
+
+Up to 4 unsafe condition inputs (e.g. rain, wind, power failure). Each has:
+
+| Setting | Description |
+|---------|-------------|
+| `cfg_unsafe_N` | Which physical input (0–7) to use, or `none` |
+| `cfg_unsafe_N_arm_delay` | Input must be active continuously for this many seconds before it is considered armed (0–300 s) |
+| `cfg_unsafe_N_cooldown` | After the input goes inactive, it stays armed for this many seconds before clearing (0–3600 s) |
+
+The global action `cfg_unsafe_action` defines what happens when any armed unsafe input is active:
+
+| Option | Description |
+|--------|-------------|
+| `none` | Unsafe inputs are displayed only — no action taken |
+| `prevent_open` | Opening is blocked while any unsafe input is armed |
+| `auto_close` | If the roof is open and an unsafe input becomes armed, close automatically |
+| `prevent_and_close` | Both: prevent opening and auto-close if open |
+
+---
+
+### Unknown State Policy (`cfg_unknown_policy`)
+
+Determines how the Watchdog should behave if an unsafe condition is met while the roof state is not verifiably OPEN or CLOSED (e.g. after a reboot or a manual stop).
+
+| Option | Description |
+|--------|-------------|
+| `ignore` | Default: Only auto-close if the state is explicitly "OPEN". |
+| `treat_as_open` | Safety-first: Assume the roof is open unless it is hit the CLOSED limit switch. If rain/unsafe is armed, trigger auto-close. |
+
+---
+
+### Safety Switches
+
+| Setting | Description |
+|---------|-------------|
+| `cfg_enable_siren` | Activate warning siren before each movement. Requires `cfg_siren` to be mapped to a relay. |
+| `cfg_require_parked` | Block closing if mount parked input is not active. Requires `cfg_mount_parked` to be mapped. |
+
+---
+
+### Auxiliary Switches
+
+8 freely assignable relay outputs (`cfg_aux_switch_1..8`). Each can be mapped to any relay (0–7) or `none`.
+
+Each has a configurable startup state (`cfg_aux_switch_N_start_on`): if enabled, the relay is turned on automatically after boot.
+
+## Hardware
+
+Designed for **KinCony KC868-A8**:
+- ESP32 with LAN8720 Ethernet
+- 8x digital inputs via PCF8574 I2C expander
+- 8x relay outputs via PCF8574 I2C expander
+
+## Network
+
+The controller uses Ethernet by default (KinCony KC868-A8, DHCP). To use WiFi instead, switch the network package in `main.yaml`:
+
+```yaml
+#network: !include network/ethernet_kincony_kc868_a8.yaml
+network: !include network/wifi.yaml
+```
+
+Also enable `feature_sysmon_wifi` in `main.yaml` (WiFi signal and IP diagnostics) and set `wifi_ssid` and `wifi_password` in your `secrets.yaml`. Ethernet and WiFi cannot be active at the same time (ESPHome rejects the configuration), so include exactly one network package.
+
+For a fixed IP address, either reserve one in your router or enable the commented `manual_ip` block in the network file and add `static_ip`, `gateway` and `subnet` to your `secrets.yaml`.
+
+## Secrets
+
+The API encryption key, the OTA password and the web interface login are not part of the repository. Copy `secrets.yaml.example` to `secrets.yaml` (ignored by git) and fill in your own values:
+
+| Key | Purpose |
+|-----|---------|
+| `api_encryption_key` | Encrypts the connection to Home Assistant (32-byte base64 key) |
+| `ota_password` | Protects OTA firmware updates |
+| `web_username` / `web_password` | Login for the built-in web interface |
+
+The ESPHome dashboard on Home Assistant reads its own `/config/esphome/secrets.yaml`, so add the same keys there as well. `deploy.ps1` does not upload `secrets.yaml`, so that the secrets of your other ESPHome devices are not overwritten.
+
+After flashing, Home Assistant asks for the encryption key once (Settings → Devices & Services → ESPHome). Until then the device is not reachable from Home Assistant. The roof logic (wall buttons, limit switches, auto-close watchdog) runs on the ESP32 and keeps working.
+
+## Deployment
+
+`scripts/deploy.ps1` copies the project to `/config/esphome/` on Home Assistant via SCP (the ESPHome dashboard then shows the device, click "Install"). Copy `scripts/deployconf` to `scripts/deployconf.secrets` (ignored by git) and set:
+
+| Key | Purpose |
+|-----|---------|
+| `SSH_URL` | Host or `host:port` of the SSH add-on (required, port defaults to 22) |
+| `SSH_USER` | SSH user (default `root`) |
+| `SSH_PW` | Optional SSH password. Stored in plain text, so use it only for test systems. Leave empty to be asked on every deploy. |
+
+`HA_URL` and `HA_TOKEN` may stay in the file (the template lists them as reserved for tools that talk to the HA API), but `deploy.ps1` does not use them.
+
+Run `.\scripts\deploy.ps1 -DryRun` first: it prints the target (`user@host:port`) and the auth mode without connecting, so you can check that it points to the right system.
+
+## Web Interface
+
+Available at `http://ha-roro-controller.local` — includes OTA firmware update. Log in with `web_username` / `web_password` from your `secrets.yaml`.

@@ -1,0 +1,689 @@
+# =========================================================
+# KINCONY KC868-A8 HARDWARE PINS
+# Physical I/O only: PCF8574 inputs and relay outputs,
+# plus hardware-mapping selects (cfg_*) that save to globals.
+#
+# Globals, virtual switches, and routing logic are in:
+#   core/io_routing.yaml
+# =========================================================
+
+# --- 1. BINARY SENSORS (Physical Inputs) ---
+# Physical Inputs: Raw hardware inputs from optocouplers (Pin 0-7 on PCF8574 @ 0x22)
+binary_sensor:
+  - platform: gpio
+    name: "Hardware Input 0"
+    id: phys_input_0
+    pin:
+      pcf8574: pcf8574_hub_in_1
+      number: 0
+      mode: INPUT
+      inverted: true
+    internal: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+    on_press:
+      then:
+        - lambda: 'id(handle_input_press).execute(0);'
+
+  - platform: gpio
+    name: "Hardware Input 1"
+    id: phys_input_1
+    pin:
+      pcf8574: pcf8574_hub_in_1
+      number: 1
+      mode: INPUT
+      inverted: true
+    internal: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+    on_press:
+      then:
+        - lambda: 'id(handle_input_press).execute(1);'
+
+  - platform: gpio
+    name: "Hardware Input 2"
+    id: phys_input_2
+    pin:
+      pcf8574: pcf8574_hub_in_1
+      number: 2
+      mode: INPUT
+      inverted: true
+    internal: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+    on_press:
+      then:
+        - lambda: 'id(handle_input_press).execute(2);'
+
+  - platform: gpio
+    name: "Hardware Input 3"
+    id: phys_input_3
+    pin:
+      pcf8574: pcf8574_hub_in_1
+      number: 3
+      mode: INPUT
+      inverted: true
+    internal: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+    on_press:
+      then:
+        - lambda: 'id(handle_input_press).execute(3);'
+
+  - platform: gpio
+    name: "Hardware Input 4"
+    id: phys_input_4
+    pin:
+      pcf8574: pcf8574_hub_in_1
+      number: 4
+      mode: INPUT
+      inverted: true
+    internal: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+    on_press:
+      then:
+        - lambda: 'id(handle_input_press).execute(4);'
+
+  - platform: gpio
+    name: "Hardware Input 5"
+    id: phys_input_5
+    pin:
+      pcf8574: pcf8574_hub_in_1
+      number: 5
+      mode: INPUT
+      inverted: true
+    internal: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+    on_press:
+      then:
+        - lambda: 'id(handle_input_press).execute(5);'
+
+  - platform: gpio
+    name: "Hardware Input 6"
+    id: phys_input_6
+    pin:
+      pcf8574: pcf8574_hub_in_1
+      number: 6
+      mode: INPUT
+      inverted: true
+    internal: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+    on_press:
+      then:
+        - lambda: 'id(handle_input_press).execute(6);'
+
+  - platform: gpio
+    name: "Hardware Input 7"
+    id: phys_input_7
+    pin:
+      pcf8574: pcf8574_hub_in_1
+      number: 7
+      mode: INPUT
+      inverted: true
+    internal: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+    on_press:
+      then:
+        - lambda: 'id(handle_input_press).execute(7);'
+
+# --- 2. SWITCHES (Physical Relays) ---
+# Physical Outputs: Raw hardware relays (PCF8574 @ output address)
+switch:
+  # Physical Relay 0 - Can be used for motor control
+  - platform: gpio
+    name: "Hardware Relay 0"
+    id: phys_relay_0
+    internal: true
+    pin:
+      pcf8574: pcf8574_hub_out_1
+      number: 0
+      mode: OUTPUT
+      inverted: true
+
+  # Physical Relay 1
+  - platform: gpio
+    name: "Hardware Relay 1"
+    id: phys_relay_1
+    internal: true
+    pin:
+      pcf8574: pcf8574_hub_out_1
+      number: 1
+      mode: OUTPUT
+      inverted: true
+
+  # Physical Relay 2
+  - platform: gpio
+    name: "Hardware Relay 2"
+    id: phys_relay_2
+    internal: true
+    pin:
+      pcf8574: pcf8574_hub_out_1
+      number: 2
+      mode: OUTPUT
+      inverted: true
+
+  # Physical Relay 3
+  - platform: gpio
+    name: "Hardware Relay 3"
+    id: phys_relay_3
+    internal: true
+    pin:
+      pcf8574: pcf8574_hub_out_1
+      number: 3
+      mode: OUTPUT
+      inverted: true
+
+  # Physical Relay 4
+  - platform: gpio
+    name: "Hardware Relay 4"
+    id: phys_relay_4
+    internal: true
+    pin:
+      pcf8574: pcf8574_hub_out_1
+      number: 4
+      mode: OUTPUT
+      inverted: true
+
+  # Physical Relay 5
+  - platform: gpio
+    name: "Hardware Relay 5"
+    id: phys_relay_5
+    internal: true
+    pin:
+      pcf8574: pcf8574_hub_out_1
+      number: 5
+      mode: OUTPUT
+      inverted: true
+
+  # Physical Relay 6
+  - platform: gpio
+    name: "Hardware Relay 6"
+    id: phys_relay_6
+    internal: true
+    pin:
+      pcf8574: pcf8574_hub_out_1
+      number: 6
+      mode: OUTPUT
+      inverted: true
+
+  # Physical Relay 7
+  - platform: gpio
+    name: "Hardware Relay 7"
+    id: phys_relay_7
+    internal: true
+    pin:
+      pcf8574: pcf8574_hub_out_1
+      number: 7
+      mode: OUTPUT
+      inverted: true
+
+# --- 3. HARDWARE CONFIGURATION SELECTS ---
+# These selects define which physical I/O to use for logical functions.
+# on_value triggers save the chosen index to globals (defined in io_routing.yaml).
+select:
+  # Motor Control - Half 1
+  - id: cfg_motor_open
+    platform: template
+    name: "Motor Open (Half 1)"
+    icon: "mdi:arrow-up-bold"
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_motor_open) = id(cfg_motor_open).active_index().value_or(0);'
+
+  - id: cfg_motor_close
+    platform: template
+    name: "Motor Close (Half 1)"
+    icon: "mdi:arrow-down-bold"
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_motor_close) = id(cfg_motor_close).active_index().value_or(0);'
+
+  # Limit Switches - Half 1
+  - id: cfg_limit_open
+    platform: template
+    name: "Limit Open (Half 1)"
+    icon: "mdi:arrow-up-circle-outline"
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+      - "always_on"
+      - "always_off"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_limit_open) = id(cfg_limit_open).active_index().value_or(0);'
+
+  - id: cfg_limit_open_aux
+    platform: template
+    name: "Limit Open Aux (Half 1)"
+    icon: "mdi:arrow-up-circle-outline"
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+      - "always_on"
+      - "always_off"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_limit_open_aux) = id(cfg_limit_open_aux).active_index().value_or(0);'
+
+  - id: cfg_limit_close
+    platform: template
+    name: "Limit Close (Half 1)"
+    icon: "mdi:arrow-down-circle-outline"
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+      - "always_on"
+      - "always_off"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_limit_close) = id(cfg_limit_close).active_index().value_or(0);'
+
+  - id: cfg_limit_close_aux
+    platform: template
+    name: "Limit Close Aux (Half 1)"
+    icon: "mdi:arrow-down-circle-outline"
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+      - "always_on"
+      - "always_off"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_limit_close_aux) = id(cfg_limit_close_aux).active_index().value_or(0);'
+
+  # Motor Control - Half 2
+  - id: cfg_motor_open_2
+    platform: template
+    name: "Motor Open (Half 2)"
+    icon: "mdi:arrow-up-bold-box-outline"
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_motor_open_2) = id(cfg_motor_open_2).active_index().value_or(0);'
+
+  - id: cfg_motor_close_2
+    platform: template
+    name: "Motor Close (Half 2)"
+    icon: "mdi:arrow-down-bold-box-outline"
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_motor_close_2) = id(cfg_motor_close_2).active_index().value_or(0);'
+
+  # Limit Switches - Half 2
+  - id: cfg_limit_open_2
+    platform: template
+    name: "Limit Open (Half 2)"
+    icon: "mdi:arrow-up-circle-outline"
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+      - "always_on"
+      - "always_off"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_limit_open_2) = id(cfg_limit_open_2).active_index().value_or(0);'
+
+  - id: cfg_limit_open_aux_2
+    platform: template
+    name: "Limit Open Aux (Half 2)"
+    icon: "mdi:arrow-up-circle-outline"
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+      - "always_on"
+      - "always_off"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_limit_open_aux_2) = id(cfg_limit_open_aux_2).active_index().value_or(0);'
+
+  - id: cfg_limit_close_2
+    platform: template
+    name: "Limit Close (Half 2)"
+    icon: "mdi:arrow-down-circle-outline"
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+      - "always_on"
+      - "always_off"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_limit_close_2) = id(cfg_limit_close_2).active_index().value_or(0);'
+
+  - id: cfg_limit_close_aux_2
+    platform: template
+    name: "Limit Close Aux (Half 2)"
+    icon: "mdi:arrow-down-circle-outline"
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+      - "always_on"
+      - "always_off"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_limit_close_aux_2) = id(cfg_limit_close_aux_2).active_index().value_or(0);'
+
+  # Auxiliary Switch Configuration
+  - id: cfg_aux_switch_1
+    platform: template
+    name: "Auxiliary Switch 1 - Relay"
+    icon: "mdi:link-variant"
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_aux_switch_1) = id(cfg_aux_switch_1).active_index().value_or(0);'
+
+  - id: cfg_aux_switch_2
+    platform: template
+    name: "Auxiliary Switch 2 - Relay"
+    icon: "mdi:link-variant"
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_aux_switch_2) = id(cfg_aux_switch_2).active_index().value_or(0);'
+
+  - id: cfg_aux_switch_3
+    platform: template
+    name: "Auxiliary Switch 3 - Relay"
+    icon: "mdi:link-variant"
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_aux_switch_3) = id(cfg_aux_switch_3).active_index().value_or(0);'
+
+  - id: cfg_aux_switch_4
+    platform: template
+    name: "Auxiliary Switch 4 - Relay"
+    icon: "mdi:link-variant"
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_aux_switch_4) = id(cfg_aux_switch_4).active_index().value_or(0);'
+
+  - id: cfg_aux_switch_5
+    platform: template
+    name: "Auxiliary Switch 5 - Relay"
+    icon: "mdi:link-variant"
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_aux_switch_5) = id(cfg_aux_switch_5).active_index().value_or(0);'
+
+  - id: cfg_aux_switch_6
+    platform: template
+    name: "Auxiliary Switch 6 - Relay"
+    icon: "mdi:link-variant"
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_aux_switch_6) = id(cfg_aux_switch_6).active_index().value_or(0);'
+
+  - id: cfg_aux_switch_7
+    platform: template
+    name: "Auxiliary Switch 7 - Relay"
+    icon: "mdi:link-variant"
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_aux_switch_7) = id(cfg_aux_switch_7).active_index().value_or(0);'
+
+  - id: cfg_aux_switch_8
+    platform: template
+    name: "Auxiliary Switch 8 - Relay"
+    icon: "mdi:link-variant"
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_aux_switch_8) = id(cfg_aux_switch_8).active_index().value_or(0);'
+
+  # === Impulse Mode: Power Relay Selection ===
+  # For impulse modes, defines which relay controls motor power
+  - id: cfg_power_relay_h1
+    platform: template
+    name: "Power Relay (Half 1)"
+    icon: "mdi:power-plug"
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_power_relay_h1) = id(cfg_power_relay_h1).active_index().value_or(0);'
+
+  - id: cfg_power_relay_h2
+    platform: template
+    name: "Power Relay (Half 2)"
+    icon: "mdi:power-plug"
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_power_relay_h2) = id(cfg_power_relay_h2).active_index().value_or(0);'

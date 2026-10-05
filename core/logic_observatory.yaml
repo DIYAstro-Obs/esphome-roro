@@ -1,0 +1,832 @@
+# =========================================================
+# CORE LOGIC - Roof Control Sequences
+# Linear pass-through design: every step always runs,
+# degrades gracefully when features are not configured.
+#
+# Hardware access exclusively via logical_* virtual interface.
+# Configuration via cfg_* entities (config_common + io_routing).
+# =========================================================
+
+# --- 1. STATUS DISPLAY ---
+text_sensor:
+  - platform: template
+    name: "Observatory Status"
+    id: status_observatory
+    icon: "mdi:telescope"
+
+  - platform: template
+    name: "Alarm Status"
+    id: alarm_observatory
+    icon: "mdi:alert-decagram"
+
+# --- 1b. BUTTONS ---
+button:
+  - platform: template
+    name: "Reset E-STOP Lockout"
+    icon: "mdi:lock-reset"
+    on_press:
+      - lambda: 'id(estop_locked) = false;'
+      - text_sensor.template.publish:
+          id: status_observatory
+          state: "STOPPED"
+
+  - platform: template
+    name: "Override: Mark Roof as OPEN"
+    icon: "mdi:arrow-up-circle"
+    on_press:
+      - text_sensor.template.publish:
+          id: status_observatory
+          state: "OPEN"
+
+  - platform: template
+    name: "Override: Mark Roof as CLOSED"
+    icon: "mdi:arrow-down-circle"
+    on_press:
+      - text_sensor.template.publish:
+          id: status_observatory
+          state: "CLOSED"
+
+# --- 2. GLOBALS ---
+globals:
+  # Combined limit states (updated by 250ms interval in io_routing AND by eval scripts)
+  - id: combined_limit_open
+    type: bool
+    initial_value: "false"
+  - id: combined_limit_open_2
+    type: bool
+    initial_value: "false"
+  - id: combined_limit_close
+    type: bool
+    initial_value: "false"
+  - id: combined_limit_close_2
+    type: bool
+    initial_value: "false"
+
+  # Tracks whether a sequence is actively running (for watchdog coordination)
+  - id: roof_moving
+    type: bool
+    initial_value: "false"
+
+  # E-STOP lockout — set by E-STOP input, cleared only by Reset E-STOP button
+  - id: estop_locked
+    type: bool
+    initial_value: "false"
+
+# --- 3. SCRIPTS ---
+script:
+
+  # -------------------------------------------------------
+  # REUSABLE: Evaluate Combined Limit State (Half 1 Open)
+  # -------------------------------------------------------
+  - id: eval_limit_open_h1
+    mode: single
+    then:
+      - lambda: |-
+          std::string logic = id(cfg_limit_logic_open).current_option();
+          bool primary = id(logical_limit_open).state;
+          bool aux = id(logical_limit_open_aux).state;
+          if (logic == "aux") id(combined_limit_open) = aux;
+          else if (logic == "or") id(combined_limit_open) = primary || aux;
+          else if (logic == "and") id(combined_limit_open) = primary && aux;
+          else id(combined_limit_open) = primary;
+
+  # -------------------------------------------------------
+  # REUSABLE: Evaluate Combined Limit State (Half 1 Close)
+  # -------------------------------------------------------
+  - id: eval_limit_close_h1
+    mode: single
+    then:
+      - lambda: |-
+          std::string logic = id(cfg_limit_logic_close).current_option();
+          bool primary = id(logical_limit_close).state;
+          bool aux = id(logical_limit_close_aux).state;
+          if (logic == "aux") id(combined_limit_close) = aux;
+          else if (logic == "or") id(combined_limit_close) = primary || aux;
+          else if (logic == "and") id(combined_limit_close) = primary && aux;
+          else id(combined_limit_close) = primary;
+
+  # -------------------------------------------------------
+  # REUSABLE: Evaluate Combined Limit State (Half 2 Open)
+  # -------------------------------------------------------
+  - id: eval_limit_open_h2
+    mode: single
+    then:
+      - lambda: |-
+          std::string logic = id(cfg_limit_logic_open).current_option();
+          bool primary = id(logical_limit_open_2).state;
+          bool aux = id(logical_limit_open_aux_2).state;
+          if (logic == "aux") id(combined_limit_open_2) = aux;
+          else if (logic == "or") id(combined_limit_open_2) = primary || aux;
+          else if (logic == "and") id(combined_limit_open_2) = primary && aux;
+          else id(combined_limit_open_2) = primary;
+
+  # -------------------------------------------------------
+  # REUSABLE: Evaluate Combined Limit State (Half 2 Close)
+  # -------------------------------------------------------
+  - id: eval_limit_close_h2
+    mode: single
+    then:
+      - lambda: |-
+          std::string logic = id(cfg_limit_logic_close).current_option();
+          bool primary = id(logical_limit_close_2).state;
+          bool aux = id(logical_limit_close_aux_2).state;
+          if (logic == "aux") id(combined_limit_close_2) = aux;
+          else if (logic == "or") id(combined_limit_close_2) = primary || aux;
+          else if (logic == "and") id(combined_limit_close_2) = primary && aux;
+          else id(combined_limit_close_2) = primary;
+
+  # -------------------------------------------------------
+  # REUSABLE: Warning Siren Sequence
+  # Pass-through behavior:
+  #   cfg_enable_siren = off  -> no relay fires, but delay still runs
+  #   cfg_siren = "none"      -> logical_siren routes to nothing
+  #   cfg_warning_delay = 0   -> delay(0) = instant pass-through
+  # -------------------------------------------------------
+  - id: sequence_warning_siren
+    mode: single
+    then:
+      - if:
+          condition:
+            switch.is_on: cfg_enable_siren
+          then:
+            - switch.turn_on: logical_siren
+      - delay: !lambda "return id(cfg_warning_delay).state * 1000;"
+      - switch.turn_off: logical_siren
+
+  # -------------------------------------------------------
+  # STOP ALL MOTORS (central stop — used by cover stop, E-STOP, auto-abort)
+  # Stops all scripts, motors, power relays, siren, and clears moving flag.
+  # -------------------------------------------------------
+  - id: stop_all_motors
+    mode: restart
+    then:
+      - script.stop: sequence_open_roof
+      - script.stop: sequence_close_roof
+      - script.stop: sequence_warning_siren
+      - script.stop: impulse_open_h1
+      - script.stop: impulse_close_h1
+      - script.stop: impulse_open_h2
+      - script.stop: impulse_close_h2
+      - switch.turn_off: logical_motor_open
+      - switch.turn_off: logical_motor_close
+      - switch.turn_off: logical_motor_open_2
+      - switch.turn_off: logical_motor_close_2
+      - switch.turn_off: logical_power_h1
+      - switch.turn_off: logical_power_h2
+      - switch.turn_off: logical_siren
+      - lambda: |-
+          id(roof_moving) = false;
+          std::string st = id(status_observatory).state;
+          if (st != "OPEN" && st != "CLOSED" && st != "E-STOP ACTIVE") {
+            id(status_observatory).publish_state("STOPPED");
+          }
+      - cover.template.publish:
+          id: cover_observatory_roof
+          current_operation: IDLE
+
+  # -------------------------------------------------------
+  # START MOTORS: OPEN
+  # Linear pass-through:
+  #   cfg_control_mode = dual_relay  -> relay ON
+  #   cfg_control_mode = *_impulse   -> impulse script
+  #   cfg_roof_mode = single         -> H2 skipped
+  #   cfg_motor_open_2 = "none"      -> logical_motor_open_2 routes to nothing
+  #   cfg_stagger_delay = 0          -> delay(0) = instant
+  # -------------------------------------------------------
+  - id: start_motors_open
+    mode: single
+    then:
+      # H1: start
+      - if:
+          condition:
+            lambda: 'return id(cfg_control_mode).current_option() == "dual_relay";'
+          then:
+            - switch.turn_on: logical_power_h1
+            - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+            - switch.turn_on: logical_motor_open
+          else:
+            - script.execute: impulse_open_h1
+            - wait_until:
+                condition:
+                  lambda: 'return !id(impulse_open_h1).is_running();'
+      # Stagger delay (0 for single/dual_sync = instant pass-through)
+      - delay: !lambda |-
+          return (id(cfg_roof_mode).current_option() == "dual_stagger")
+            ? (uint32_t)(id(cfg_stagger_delay).state * 1000) : 0;
+      # H2: start (skipped entirely if single mode)
+      - if:
+          condition:
+            lambda: 'return id(cfg_roof_mode).current_option() != "single";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return id(cfg_control_mode).current_option() == "dual_relay";'
+                then:
+                  - switch.turn_on: logical_power_h2
+                  - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+                  - switch.turn_on: logical_motor_open_2
+                else:
+                  - script.execute: impulse_open_h2
+                  - wait_until:
+                      condition:
+                        lambda: 'return !id(impulse_open_h2).is_running();'
+
+  # -------------------------------------------------------
+  # START MOTORS: CLOSE
+  # Same logic as start_motors_open but for close direction.
+  # -------------------------------------------------------
+  - id: start_motors_close
+    mode: single
+    then:
+      # H1: start
+      - if:
+          condition:
+            lambda: 'return id(cfg_control_mode).current_option() == "dual_relay";'
+          then:
+            - switch.turn_on: logical_power_h1
+            - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+            - switch.turn_on: logical_motor_close
+          else:
+            - script.execute: impulse_close_h1
+            - wait_until:
+                condition:
+                  lambda: 'return !id(impulse_close_h1).is_running();'
+      # Stagger delay
+      - delay: !lambda |-
+          return (id(cfg_roof_mode).current_option() == "dual_stagger")
+            ? (uint32_t)(id(cfg_stagger_delay).state * 1000) : 0;
+      # H2: start
+      - if:
+          condition:
+            lambda: 'return id(cfg_roof_mode).current_option() != "single";'
+          then:
+            - if:
+                condition:
+                  lambda: 'return id(cfg_control_mode).current_option() == "dual_relay";'
+                then:
+                  - switch.turn_on: logical_power_h2
+                  - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+                  - switch.turn_on: logical_motor_close_2
+                else:
+                  - script.execute: impulse_close_h2
+                  - wait_until:
+                      condition:
+                        lambda: 'return !id(impulse_close_h2).is_running();'
+
+  # -------------------------------------------------------
+  # SEQUENCE: OPEN ROOF
+  # Linear pass-through — every step always runs.
+  # Steps degrade gracefully when features are not configured.
+  # -------------------------------------------------------
+  - id: sequence_open_roof
+    mode: single
+    then:
+      - lambda: 'id(alarm_observatory).publish_state("CLEAR");'
+      # ====================================================
+      # PRE-STEP: ABORT OPPOSING DIRECTION + E-STOP CHECK
+      # Stops any running close sequence before starting open.
+      # Prevents simultaneous open+close (H-bridge short circuit).
+      # ====================================================
+      - script.stop: sequence_close_roof
+      - script.stop: start_motors_close
+      - script.stop: impulse_close_h1
+      - script.stop: impulse_close_h2
+      - script.stop: sequence_warning_siren
+      - switch.turn_off: logical_motor_close
+      - switch.turn_off: logical_motor_close_2
+      - switch.turn_off: logical_power_h1
+      - switch.turn_off: logical_power_h2
+      - switch.turn_off: logical_siren
+      - lambda: |-
+          id(roof_moving) = false;
+          if (id(estop_locked)) {
+            id(alarm_observatory).publish_state("E-STOP ACTIVE");
+            id(sequence_open_roof).stop();
+            return;
+          }
+          if (id(status_observatory).state == "OPEN") {
+            id(sequence_open_roof).stop();
+            return;
+          }
+
+      # ====================================================
+      # STEP 1: UNSAFE CONDITION CHECK (prevent_open)
+      # cfg_unsafe_action = "none" -> skip (no prevention).
+      # cfg_unsafe_N = "none" -> unsafe_input_N always false -> passes.
+      # Rain, wind, etc. are handled via unsafe inputs — not hardcoded.
+      # ====================================================
+      - text_sensor.template.publish:
+          id: status_observatory
+          state: "Pre-Check..."
+      - lambda: |-
+          std::string action = id(cfg_unsafe_action).current_option();
+          if (action == "prevent_open" || action == "prevent_and_close") {
+            bool any_unsafe = id(unsafe_input_1).state || id(unsafe_input_2).state
+                           || id(unsafe_input_3).state || id(unsafe_input_4).state;
+            if (any_unsafe) {
+              id(alarm_observatory).publish_state("ERROR: Unsafe Condition!");
+              id(sequence_open_roof).stop();
+            }
+          }
+
+      # ====================================================
+      # STEP 2: SAFETY GUARD — no limit AND no travel time
+      # Motor would run forever without at least one stopping condition.
+      # Travel time > 0 always provides a timeout fallback.
+      # ====================================================
+      - lambda: |-
+          bool has_limit_h1 = (id(cfg_limit_open).current_option() != "none")
+                           || (id(cfg_limit_open_aux).current_option() != "none");
+          bool has_travel_h1 = (id(cfg_travel_time_open_h1).state > 0);
+          if (!has_limit_h1 && !has_travel_h1) {
+            id(alarm_observatory).publish_state("ERROR: No Limit + No Travel Time!");
+            id(sequence_open_roof).stop();
+            return;
+          }
+          if (id(cfg_roof_mode).current_option() != "single") {
+            bool has_limit_h2 = (id(cfg_limit_open_2).current_option() != "none")
+                             || (id(cfg_limit_open_aux_2).current_option() != "none");
+            bool has_travel_h2 = (id(cfg_travel_time_open_h2).state > 0);
+            if (!has_limit_h2 && !has_travel_h2) {
+              id(alarm_observatory).publish_state("ERROR: No Limit H2 + No Travel Time!");
+              id(sequence_open_roof).stop();
+            }
+          }
+
+      # ====================================================
+      # STEP 3: WARNING SIREN
+      # Degrades: cfg_enable_siren=off -> no sound.
+      #           cfg_siren="none" -> routes to nothing.
+      #           cfg_warning_delay=0 -> instant pass-through.
+      # ====================================================
+      - text_sensor.template.publish:
+          id: status_observatory
+          state: "Warning..."
+      - script.execute: sequence_warning_siren
+      - wait_until:
+          condition:
+            lambda: 'return !id(sequence_warning_siren).is_running();'
+
+      # ====================================================
+      # STEP 4: SET MOVING FLAG + EVALUATE LIMITS
+      # ====================================================
+      - lambda: 'id(roof_moving) = true;'
+      - script.execute: eval_limit_open_h1
+      - script.execute: eval_limit_open_h2
+
+      # ====================================================
+      # STEP 5: START MOTORS
+      # All mode handling inside start_motors_open.
+      # ====================================================
+      - text_sensor.template.publish:
+          id: status_observatory
+          state: "Opening..."
+      - cover.template.publish:
+          id: cover_observatory_roof
+          state: OPEN
+          current_operation: OPENING
+      - script.execute: start_motors_open
+      - wait_until:
+          condition:
+            lambda: 'return !id(start_motors_open).is_running();'
+
+      # ====================================================
+      # STEP 6: WAIT FOR LIMIT SWITCHES
+      # Timeout is derived from travel times + stagger delay:
+      #   single:        travel_time_open_h1
+      #   dual_sync:     max(travel_time_open_h1, travel_time_open_h2)
+      #   dual_stagger:  max(travel_time_open_h1, stagger_delay + travel_time_open_h2)
+      # limit="none" -> never true -> timeout fires -> error in STEP 8.
+      # ====================================================
+      - wait_until:
+          condition:
+            lambda: |-
+              std::string mode = id(cfg_roof_mode).current_option();
+              std::string logic = id(cfg_limit_logic_open).current_option();
+              bool p1 = id(logical_limit_open).state;
+              bool a1 = id(logical_limit_open_aux).state;
+              bool h1;
+              if (logic == "aux") h1 = a1;
+              else if (logic == "or") h1 = p1 || a1;
+              else if (logic == "and") h1 = p1 && a1;
+              else h1 = p1;
+              if (mode == "single") return h1;
+              bool p2 = id(logical_limit_open_2).state;
+              bool a2 = id(logical_limit_open_aux_2).state;
+              bool h2;
+              if (logic == "aux") h2 = a2;
+              else if (logic == "or") h2 = p2 || a2;
+              else if (logic == "and") h2 = p2 && a2;
+              else h2 = p2;
+              return h1 && h2;
+          timeout: !lambda |-
+            std::string mode = id(cfg_roof_mode).current_option();
+            float t_h1 = id(cfg_travel_time_open_h1).state;
+            if (mode == "single") return (uint32_t)(t_h1 * 1000);
+            float t_h2 = id(cfg_travel_time_open_h2).state;
+            // In dual_stagger, the stagger delay already elapsed inside start_motors (step 5).
+            // Remaining timeout from step 6: max(t_h1 - stagger, t_h2), minimum 5s.
+            float stagger = (mode == "dual_stagger") ? id(cfg_stagger_delay).state : 0.0f;
+            float remaining = std::max(t_h1 - stagger, t_h2);
+            remaining = std::max(remaining, 5.0f);
+            return (uint32_t)(remaining * 1000);
+
+      # ====================================================
+      # STEP 7: STOP MOTORS
+      # Always runs — turning off an already-off motor is safe.
+      # Power relay delayed off: motor must fully stop before cutting power.
+      # ====================================================
+      - switch.turn_off: logical_motor_open
+      - switch.turn_off: logical_motor_open_2
+      - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+      - switch.turn_off: logical_power_h1
+      - switch.turn_off: logical_power_h2
+
+      # ====================================================
+      # STEP 8: EVALUATE RESULT
+      # If no limit switch configured: travel time expiry = success.
+      # If limit switch configured: must be reached, else real error.
+      # ====================================================
+      - script.execute: eval_limit_open_h1
+      - script.execute: eval_limit_open_h2
+
+      - lambda: |-
+          id(roof_moving) = false;
+          std::string mode = id(cfg_roof_mode).current_option();
+          bool has_limit_h1 = (id(cfg_limit_open).current_option() != "none")
+                           || (id(cfg_limit_open_aux).current_option() != "none");
+          bool has_limit_h2 = (id(cfg_limit_open_2).current_option() != "none")
+                           || (id(cfg_limit_open_aux_2).current_option() != "none");
+          bool no_limits = (mode == "single") ? !has_limit_h1 : (!has_limit_h1 && !has_limit_h2);
+          bool ok;
+          if (no_limits) {
+            ok = true;  // No limits configured: travel time expiry = success
+          } else {
+            ok = id(combined_limit_open);
+            if (mode != "single") ok = ok && id(combined_limit_open_2);
+          }
+          if (ok) {
+            id(status_observatory).publish_state("OPEN");
+            id(cover_observatory_roof).position = 1.0f;
+            id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
+            id(cover_observatory_roof).publish_state();
+          } else {
+            id(alarm_observatory).publish_state("ERROR: Limit Not Reached!");
+            id(status_observatory).publish_state("STOPPED");
+            id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
+            id(cover_observatory_roof).publish_state();
+          }
+
+  # -------------------------------------------------------
+  # SEQUENCE: CLOSE ROOF
+  # Linear pass-through — every step always runs.
+  # -------------------------------------------------------
+  - id: sequence_close_roof
+    mode: single
+    then:
+      - lambda: 'id(alarm_observatory).publish_state("CLEAR");'
+      # ====================================================
+      # PRE-STEP: ABORT OPPOSING DIRECTION + E-STOP CHECK
+      # Stops any running open sequence before starting close.
+      # Prevents simultaneous open+close (H-bridge short circuit).
+      # ====================================================
+      - script.stop: sequence_open_roof
+      - script.stop: start_motors_open
+      - script.stop: impulse_open_h1
+      - script.stop: impulse_open_h2
+      - script.stop: sequence_warning_siren
+      - switch.turn_off: logical_motor_open
+      - switch.turn_off: logical_motor_open_2
+      - switch.turn_off: logical_power_h1
+      - switch.turn_off: logical_power_h2
+      - switch.turn_off: logical_siren
+      - lambda: |-
+          id(roof_moving) = false;
+          if (id(estop_locked)) {
+            id(alarm_observatory).publish_state("E-STOP ACTIVE");
+            id(sequence_close_roof).stop();
+            return;
+          }
+          if (id(status_observatory).state == "CLOSED") {
+            id(sequence_close_roof).stop();
+            return;
+          }
+
+      # ====================================================
+      # STEP 1: MOUNT PARKED CHECK
+      # cfg_require_parked = off -> skip (pass-through).
+      # cfg_mount_parked = "none" -> mount_parked = true -> passes.
+      # ====================================================
+      - text_sensor.template.publish:
+          id: status_observatory
+          state: "Pre-Check..."
+      - lambda: |-
+          if (id(cfg_require_parked).state && !id(mount_parked).state) {
+            id(alarm_observatory).publish_state("ERROR: Mount Not Parked!");
+            id(sequence_close_roof).stop();
+          }
+
+      # ====================================================
+      # STEP 2: SAFETY GUARD — no limit AND no travel time
+      # ====================================================
+      - lambda: |-
+          bool has_limit_h1 = (id(cfg_limit_close).current_option() != "none")
+                           || (id(cfg_limit_close_aux).current_option() != "none");
+          bool has_travel_h1 = (id(cfg_travel_time_close_h1).state > 0);
+          if (!has_limit_h1 && !has_travel_h1) {
+            id(alarm_observatory).publish_state("ERROR: No Limit + No Travel Time!");
+            id(sequence_close_roof).stop();
+            return;
+          }
+          if (id(cfg_roof_mode).current_option() != "single") {
+            bool has_limit_h2 = (id(cfg_limit_close_2).current_option() != "none")
+                             || (id(cfg_limit_close_aux_2).current_option() != "none");
+            bool has_travel_h2 = (id(cfg_travel_time_close_h2).state > 0);
+            if (!has_limit_h2 && !has_travel_h2) {
+              id(alarm_observatory).publish_state("ERROR: No Limit H2 + No Travel Time!");
+              id(sequence_close_roof).stop();
+            }
+          }
+
+      # ====================================================
+      # STEP 3: WARNING SIREN
+      # ====================================================
+      - text_sensor.template.publish:
+          id: status_observatory
+          state: "Warning..."
+      - script.execute: sequence_warning_siren
+      - wait_until:
+          condition:
+            lambda: 'return !id(sequence_warning_siren).is_running();'
+
+      # ====================================================
+      # STEP 4: SET MOVING FLAG + EVALUATE LIMITS
+      # ====================================================
+      - lambda: 'id(roof_moving) = true;'
+      - script.execute: eval_limit_close_h1
+      - script.execute: eval_limit_close_h2
+
+      # ====================================================
+      # STEP 5: START MOTORS
+      # ====================================================
+      - text_sensor.template.publish:
+          id: status_observatory
+          state: "Closing..."
+      - cover.template.publish:
+          id: cover_observatory_roof
+          state: OPEN
+          current_operation: CLOSING
+      - script.execute: start_motors_close
+      - wait_until:
+          condition:
+            lambda: 'return !id(start_motors_close).is_running();'
+
+      # ====================================================
+      # STEP 6: WAIT FOR LIMIT SWITCHES
+      # Timeout derived from travel times + stagger delay:
+      #   single:        travel_time_close_h1
+      #   dual_sync:     max(travel_time_close_h1, travel_time_close_h2)
+      #   dual_stagger:  max(travel_time_close_h1, stagger_delay + travel_time_close_h2)
+      # ====================================================
+      - wait_until:
+          condition:
+            lambda: |-
+              std::string mode = id(cfg_roof_mode).current_option();
+              std::string logic = id(cfg_limit_logic_close).current_option();
+              bool p1 = id(logical_limit_close).state;
+              bool a1 = id(logical_limit_close_aux).state;
+              bool h1;
+              if (logic == "aux") h1 = a1;
+              else if (logic == "or") h1 = p1 || a1;
+              else if (logic == "and") h1 = p1 && a1;
+              else h1 = p1;
+              if (mode == "single") return h1;
+              bool p2 = id(logical_limit_close_2).state;
+              bool a2 = id(logical_limit_close_aux_2).state;
+              bool h2;
+              if (logic == "aux") h2 = a2;
+              else if (logic == "or") h2 = p2 || a2;
+              else if (logic == "and") h2 = p2 && a2;
+              else h2 = p2;
+              return h1 && h2;
+          timeout: !lambda |-
+            std::string mode = id(cfg_roof_mode).current_option();
+            float t_h1 = id(cfg_travel_time_close_h1).state;
+            if (mode == "single") return (uint32_t)(t_h1 * 1000);
+            float t_h2 = id(cfg_travel_time_close_h2).state;
+            // In dual_stagger, the stagger delay already elapsed inside start_motors (step 5).
+            // Remaining timeout from step 6: max(t_h1 - stagger, t_h2), minimum 5s.
+            float stagger = (mode == "dual_stagger") ? id(cfg_stagger_delay).state : 0.0f;
+            float remaining = std::max(t_h1 - stagger, t_h2);
+            remaining = std::max(remaining, 5.0f);
+            return (uint32_t)(remaining * 1000);
+
+      # ====================================================
+      # STEP 7: STOP MOTORS
+      # Power relay delayed off: motor must fully stop before cutting power.
+      # ====================================================
+      - switch.turn_off: logical_motor_close
+      - switch.turn_off: logical_motor_close_2
+      - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+      - switch.turn_off: logical_power_h1
+      - switch.turn_off: logical_power_h2
+
+      # ====================================================
+      # STEP 8: EVALUATE RESULT
+      # If no limit switch configured: travel time expiry = success.
+      # If limit switch configured: must be reached, else real error.
+      # ====================================================
+      - script.execute: eval_limit_close_h1
+      - script.execute: eval_limit_close_h2
+
+      - lambda: |-
+          id(roof_moving) = false;
+          std::string mode = id(cfg_roof_mode).current_option();
+          bool has_limit_h1 = (id(cfg_limit_close).current_option() != "none")
+                           || (id(cfg_limit_close_aux).current_option() != "none");
+          bool has_limit_h2 = (id(cfg_limit_close_2).current_option() != "none")
+                           || (id(cfg_limit_close_aux_2).current_option() != "none");
+          bool no_limits = (mode == "single") ? !has_limit_h1 : (!has_limit_h1 && !has_limit_h2);
+          bool ok;
+          if (no_limits) {
+            ok = true;  // No limits configured: travel time expiry = success
+          } else {
+            ok = id(combined_limit_close);
+            if (mode != "single") ok = ok && id(combined_limit_close_2);
+          }
+          if (ok) {
+            id(status_observatory).publish_state("CLOSED");
+            id(cover_observatory_roof).position = 0.0f;
+            id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
+            id(cover_observatory_roof).publish_state();
+          } else {
+            id(alarm_observatory).publish_state("ERROR: Limit Not Reached!");
+            id(status_observatory).publish_state("STOPPED");
+            id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
+            id(cover_observatory_roof).publish_state();
+          }
+
+  # -------------------------------------------------------
+  # IMPULSE: Open sequence (Half 1)
+  # -------------------------------------------------------
+  - id: impulse_open_h1
+    mode: single
+    then:
+      - switch.turn_on: logical_power_h1
+      - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+      - switch.turn_on: logical_motor_open
+      - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
+      - switch.turn_off: logical_motor_open
+      - switch.turn_off: logical_power_h1
+
+  # -------------------------------------------------------
+  # IMPULSE: Close sequence (Half 1)
+  # -------------------------------------------------------
+  - id: impulse_close_h1
+    mode: single
+    then:
+      - switch.turn_on: logical_power_h1
+      - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+      - switch.turn_on: logical_motor_close
+      - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
+      - switch.turn_off: logical_motor_close
+      - switch.turn_off: logical_power_h1
+
+  # -------------------------------------------------------
+  # IMPULSE: Open sequence (Half 2)
+  # -------------------------------------------------------
+  - id: impulse_open_h2
+    mode: single
+    then:
+      - switch.turn_on: logical_power_h2
+      - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+      - switch.turn_on: logical_motor_open_2
+      - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
+      - switch.turn_off: logical_motor_open_2
+      - switch.turn_off: logical_power_h2
+
+  # -------------------------------------------------------
+  # IMPULSE: Close sequence (Half 2)
+  # -------------------------------------------------------
+  - id: impulse_close_h2
+    mode: single
+    then:
+      - switch.turn_on: logical_power_h2
+      - delay: !lambda "return id(cfg_power_relay_delay).state * 1000;"
+      - switch.turn_on: logical_motor_close_2
+      - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
+      - switch.turn_off: logical_motor_close_2
+      - switch.turn_off: logical_power_h2
+
+# --- 4. AUTO-CLOSE WATCHDOG ---
+# Checks every 5s if the roof is open while an unsafe condition is active.
+# Only acts if cfg_unsafe_action includes "auto_close".
+# Unsafe arming delays (10s+) ensure no false triggers on startup.
+interval:
+  - interval: 5s
+    then:
+      - lambda: |-
+          // Only act if auto-close action is configured
+          std::string action = id(cfg_unsafe_action).current_option();
+          if (action != "auto_close" && action != "prevent_and_close") return;
+
+          // Don't interfere with a running sequence
+          if (id(roof_moving)) return;
+
+          // Evaluate if roof should be closed according to policy
+          std::string st = id(status_observatory).state;
+          std::string policy = id(cfg_unknown_policy).current_option();
+          bool should_close = false;
+
+          if (st == "OPEN") {
+            should_close = true;
+          } else if (st != "CLOSED") {
+            // State is "" (Unknown after boot), "STOPPED", or "ERROR: ..."
+            if (policy == "treat_as_open") {
+              should_close = true;
+            }
+          }
+
+          if (!should_close) return;
+
+          // Check if any unsafe input is currently armed
+          bool any_unsafe = id(unsafe_input_1).state || id(unsafe_input_2).state
+                         || id(unsafe_input_3).state || id(unsafe_input_4).state;
+          if (!any_unsafe) return;
+
+          // All conditions met: trigger auto-close
+          ESP_LOGW("watchdog", "Unsafe condition detected while OPEN — triggering auto-close");
+          id(alarm_observatory).publish_state("Auto-Close: Unsafe!");
+          id(status_observatory).publish_state("CLOSING");
+          id(sequence_close_roof).execute();
+
+# --- 5. COVER ENTITY ---
+# Exposes the roof to Home Assistant as a garage door cover.
+cover:
+  - platform: template
+    name: "Observatory Roof"
+    id: cover_observatory_roof
+    device_class: garage
+    has_position: true
+
+    lambda: |-
+      std::string st = id(status_observatory).state;
+      // During active movement, return {} so explicit cover.template.publish
+      // (set in the sequences) is not overridden by periodic lambda evaluation.
+      if (st == "Opening..." || st == "Closing..." || st == "Warning..." || st == "Pre-Check...") {
+        return {};
+      }
+
+      float current_pos = id(cover_observatory_roof).position;
+      float next_pos = 0.5f;
+
+      // 1. Hardware limit switches - absolute ground truth
+      if (id(combined_limit_close)) {
+        next_pos = COVER_CLOSED;
+      } else if (id(combined_limit_open)) {
+        next_pos = COVER_OPEN;
+      } else {
+        // 2. Logic check: Are hardware limits even configured?
+        std::string mode = id(cfg_roof_mode).current_option();
+        bool h1_c_none = id(cfg_limit_close).current_option() == "none" && id(cfg_limit_close_aux).current_option() == "none";
+        bool h1_o_none = id(cfg_limit_open).current_option() == "none" && id(cfg_limit_open_aux).current_option() == "none";
+        bool h2_c_none = id(cfg_limit_close_2).current_option() == "none" && id(cfg_limit_close_aux_2).current_option() == "none";
+        bool h2_o_none = id(cfg_limit_open_2).current_option() == "none" && id(cfg_limit_open_aux_2).current_option() == "none";
+
+        bool no_close_limits = (mode == "single") ? h1_c_none : (h1_c_none && h2_c_none);
+        bool no_open_limits  = (mode == "single") ? h1_o_none : (h1_o_none && h2_o_none);
+
+        // 3. Fallback to text status ONLY IF no hardware limits are configured for that direction
+        if (st == "CLOSED" && no_close_limits) next_pos = COVER_CLOSED;
+        else if (st == "OPEN" && no_open_limits) next_pos = COVER_OPEN;
+      }
+
+      // 4. Advanced Drift Diagnostics
+      if (next_pos == 0.5f) {
+        if (st == "OPEN") {
+           id(alarm_observatory).publish_state("WARNING: Roof drifted from OPEN limit!");
+           id(status_observatory).publish_state("INTERMEDIATE");
+        } else if (st == "CLOSED") {
+           id(alarm_observatory).publish_state("WARNING: Roof drifted from CLOSE limit!");
+           id(status_observatory).publish_state("INTERMEDIATE");
+        } else if (st == "STOPPED" || st == "") {
+           // First time we realize we are lost after a stop or boot
+           id(status_observatory).publish_state("INTERMEDIATE");
+        }
+      }
+
+      // 5. Comparison logic to prevent log flooding & flash wear
+      if (next_pos == current_pos) return {};
+
+      // Only if we truly have a state change, we return the new position
+      return next_pos;
+
+
+    open_action:
+      - script.execute: sequence_open_roof
+
+    close_action:
+      - script.execute: sequence_close_roof
+
+    stop_action:
+      - script.execute: stop_all_motors

@@ -1,0 +1,21 @@
+# =========================================================
+# NETWORK: WiFi
+#
+# Include exactly ONE network package in main.yaml:
+#   network: !include network/ethernet_kincony_kc868_a8.yaml
+#   network: !include network/wifi.yaml
+# ESPHome does not allow Ethernet and WiFi at the same time.
+#
+# When using WiFi, also enable features/system_monitor_wifi.yaml in main.yaml.
+# =========================================================
+#
+# Default: DHCP. For a fixed address either reserve one in your router
+# (by MAC address) or enable manual_ip below and add static_ip, gateway
+# and subnet to your secrets.yaml.
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # manual_ip:
+  #   static_ip: !secret static_ip
+  #   gateway: !secret gateway
+  #   subnet: !secret subnet

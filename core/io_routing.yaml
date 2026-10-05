@@ -1,0 +1,1543 @@
+# =========================================================
+# BOARD-AGNOSTIC I/O ROUTING LAYER
+# This file is hardware-independent. It defines:
+#   - Persistent globals for all hardware-mapping configuration
+#   - Virtual limit switches (logical_limit_*) that route to
+#     whichever phys_input_0..7 the cfg_* selects point to
+#   - Virtual motor outputs (logical_motor_*) that route to
+#     whichever phys_relay_0..7 the cfg_* selects point to
+#   - Virtual power relays (logical_power_h1/h2)
+#   - Auxiliary switches (aux_switch_1..8) and their startup config
+#   - Interval polling to keep virtual limit switches up to date
+#
+# Assumes: phys_input_0..7 and phys_relay_0..7 are defined by the
+#          hardware pins file (hw_*_pins.yaml) included in main.yaml.
+# =========================================================
+
+# --- 0. PERSISTENT CONFIGURATION GLOBALS ---
+# These globals store hardware mapping configuration with NVS persistence
+# Values are stored as int (index into options list)
+# Index 0 = "none", 1 = "phys_relay_0"/"phys_input_0", etc.
+globals:
+  # Motor Control - Half 1
+  - id: global_cfg_motor_open
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_motor_close
+    type: int
+    restore_value: true
+    initial_value: '0'
+
+  # Limit Switches - Half 1
+  - id: global_cfg_limit_open
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_limit_open_aux
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_limit_close
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_limit_close_aux
+    type: int
+    restore_value: true
+    initial_value: '0'
+
+  # Motor Control - Half 2
+  - id: global_cfg_motor_open_2
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_motor_close_2
+    type: int
+    restore_value: true
+    initial_value: '0'
+
+  # Limit Switches - Half 2
+  - id: global_cfg_limit_open_2
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_limit_open_aux_2
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_limit_close_2
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_limit_close_aux_2
+    type: int
+    restore_value: true
+    initial_value: '0'
+
+  # Auxiliary Switches
+  - id: global_cfg_aux_switch_1
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_aux_switch_2
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_aux_switch_3
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_aux_switch_4
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_aux_switch_5
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_aux_switch_6
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_aux_switch_7
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_aux_switch_8
+    type: int
+    restore_value: true
+    initial_value: '0'
+
+  # Impulse Mode Power Relays
+  - id: global_cfg_power_relay_h1
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_power_relay_h2
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_siren
+    type: int
+    restore_value: true
+    initial_value: '0'
+
+  # Mount Parked Input
+  - id: global_cfg_mount_parked
+    type: int
+    restore_value: true
+    initial_value: '0'
+
+  # Unsafe Input Assignments
+  - id: global_cfg_unsafe_1
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_unsafe_2
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_unsafe_3
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_unsafe_4
+    type: int
+    restore_value: true
+    initial_value: '0'
+
+  # Unsafe Input Arming Delays (seconds, persistent)
+  - id: global_cfg_unsafe_1_arm_delay
+    type: float
+    restore_value: true
+    initial_value: '10.0'
+  - id: global_cfg_unsafe_2_arm_delay
+    type: float
+    restore_value: true
+    initial_value: '10.0'
+  - id: global_cfg_unsafe_3_arm_delay
+    type: float
+    restore_value: true
+    initial_value: '10.0'
+  - id: global_cfg_unsafe_4_arm_delay
+    type: float
+    restore_value: true
+    initial_value: '10.0'
+
+  # Unsafe Input Cooldown Delays (seconds, persistent)
+  - id: global_cfg_unsafe_1_cooldown
+    type: float
+    restore_value: true
+    initial_value: '60.0'
+  - id: global_cfg_unsafe_2_cooldown
+    type: float
+    restore_value: true
+    initial_value: '60.0'
+  - id: global_cfg_unsafe_3_cooldown
+    type: float
+    restore_value: true
+    initial_value: '60.0'
+  - id: global_cfg_unsafe_4_cooldown
+    type: float
+    restore_value: true
+    initial_value: '60.0'
+
+  # Unsafe Input Timer Accumulators (runtime only, not persistent)
+  - id: unsafe_1_arm_timer
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+  - id: unsafe_2_arm_timer
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+  - id: unsafe_3_arm_timer
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+  - id: unsafe_4_arm_timer
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+  - id: unsafe_1_cooldown_timer
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+  - id: unsafe_2_cooldown_timer
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+  - id: unsafe_3_cooldown_timer
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+  - id: unsafe_4_cooldown_timer
+    type: float
+    restore_value: false
+    initial_value: '0.0'
+
+  # Special Function Assignments
+  - id: global_cfg_estop
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_wall_open
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_wall_close
+    type: int
+    restore_value: true
+    initial_value: '0'
+
+  # Input Polarity (0=NO normally open, 1=NC normally closed)
+  - id: global_cfg_input_0_nc
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: global_cfg_input_1_nc
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: global_cfg_input_2_nc
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: global_cfg_input_3_nc
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: global_cfg_input_4_nc
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: global_cfg_input_5_nc
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: global_cfg_input_6_nc
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+  - id: global_cfg_input_7_nc
+    type: bool
+    restore_value: true
+    initial_value: 'false'
+
+  # Aux Switch Startup States (0=off, 1=on)
+  - id: global_cfg_aux_switch_1_start
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_aux_switch_2_start
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_aux_switch_3_start
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_aux_switch_4_start
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_aux_switch_5_start
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_aux_switch_6_start
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_aux_switch_7_start
+    type: int
+    restore_value: true
+    initial_value: '0'
+  - id: global_cfg_aux_switch_8_start
+    type: int
+    restore_value: true
+    initial_value: '0'
+
+# --- 1. VIRTUAL LIMIT SWITCHES ---
+# Template sensors that route to physical inputs based on cfg_* select settings.
+# phys_input_0..7 are provided by whichever hw_*_pins.yaml is included.
+binary_sensor:
+  # Virtual Limit Switch - Half 1 Open
+  - id: logical_limit_open
+    platform: template
+    name: "Limit Open (Half 1)"
+    # State is managed exclusively by the 250ms interval (with NC inversion applied).
+
+  # Virtual Limit Switch - Half 1 Open Aux
+  - id: logical_limit_open_aux
+    platform: template
+    name: "Limit Open Aux (Half 1)"
+
+  # Virtual Limit Switch - Half 1 Close
+  - id: logical_limit_close
+    platform: template
+    name: "Limit Close (Half 1)"
+
+  # Virtual Limit Switch - Half 1 Close Aux
+  - id: logical_limit_close_aux
+    platform: template
+    name: "Limit Close Aux (Half 1)"
+
+  # Virtual Limit Switch - Half 2 Open
+  - id: logical_limit_open_2
+    platform: template
+    name: "Limit Open (Half 2)"
+
+  # Virtual Limit Switch - Half 2 Open Aux
+  - id: logical_limit_open_aux_2
+    platform: template
+    name: "Limit Open Aux (Half 2)"
+
+  # Virtual Limit Switch - Half 2 Close
+  - id: logical_limit_close_2
+    platform: template
+    name: "Limit Close (Half 2)"
+
+  # Virtual Limit Switch - Half 2 Close Aux
+  - id: logical_limit_close_aux_2
+    platform: template
+    name: "Limit Close Aux (Half 2)"
+
+# --- 1b. VIRTUAL UNSAFE INPUTS ---
+# These binary sensors represent the ARMED state of each unsafe input.
+# Arming delay and cooldown are applied in the 250ms interval — not here.
+# publish_state() is called from the interval.
+  - id: unsafe_input_1
+    platform: template
+    name: "Unsafe Input 1"
+    icon: "mdi:alert"
+
+  - id: unsafe_input_2
+    platform: template
+    name: "Unsafe Input 2"
+    icon: "mdi:alert"
+
+  - id: unsafe_input_3
+    platform: template
+    name: "Unsafe Input 3"
+    icon: "mdi:alert"
+
+  - id: unsafe_input_4
+    platform: template
+    name: "Unsafe Input 4"
+    icon: "mdi:alert"
+
+  - id: mount_parked
+    platform: template
+    name: "Mount Parked"
+    icon: "mdi:telescope"
+    lambda: |-
+      std::string sel = id(cfg_mount_parked).current_option();
+      if (sel == "none") return true;  // No sensor configured = assume parked (safe default)
+      if (sel == "phys_input_0") return id(phys_input_0).state ^ id(global_cfg_input_0_nc);
+      if (sel == "phys_input_1") return id(phys_input_1).state ^ id(global_cfg_input_1_nc);
+      if (sel == "phys_input_2") return id(phys_input_2).state ^ id(global_cfg_input_2_nc);
+      if (sel == "phys_input_3") return id(phys_input_3).state ^ id(global_cfg_input_3_nc);
+      if (sel == "phys_input_4") return id(phys_input_4).state ^ id(global_cfg_input_4_nc);
+      if (sel == "phys_input_5") return id(phys_input_5).state ^ id(global_cfg_input_5_nc);
+      if (sel == "phys_input_6") return id(phys_input_6).state ^ id(global_cfg_input_6_nc);
+      if (sel == "phys_input_7") return id(phys_input_7).state ^ id(global_cfg_input_7_nc);
+      return true;  // Unknown option = assume parked
+
+# --- 2. VIRTUAL MOTOR OUTPUTS, POWER RELAYS, AUX SWITCHES, STARTUP CONFIG ---
+# Template switches that route to physical relays based on cfg_* select settings.
+# phys_relay_0..7 are provided by whichever hw_*_pins.yaml is included.
+switch:
+  # Virtual Motor Output - Half 1 Open
+  - id: logical_motor_open
+    platform: template
+    name: "Motor Open (Half 1)"
+    icon: "mdi:arrow-up-bold"
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_motor_open).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_motor_open).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+
+  # Virtual Motor Output - Half 1 Close
+  - id: logical_motor_close
+    platform: template
+    name: "Motor Close (Half 1)"
+    icon: "mdi:arrow-down-bold"
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_motor_close).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_motor_close).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+
+  # Virtual Motor Output - Half 2 Open
+  - id: logical_motor_open_2
+    platform: template
+    name: "Motor Open (Half 2)"
+    icon: "mdi:arrow-up-bold-box-outline"
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_motor_open_2).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_motor_open_2).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+
+  # Virtual Motor Output - Half 2 Close
+  - id: logical_motor_close_2
+    platform: template
+    name: "Motor Close (Half 2)"
+    icon: "mdi:arrow-down-bold-box-outline"
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_motor_close_2).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_motor_close_2).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+
+  # Virtual Power Relay - Half 1 (for impulse mode)
+  - id: logical_power_h1
+    platform: template
+    name: "Power Relay (Half 1)"
+    icon: "mdi:power-plug"
+    internal: true
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_power_relay_h1).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+          ESP_LOGI("roof", "Power Relay (H1) turned ON");
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_power_relay_h1).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+          ESP_LOGI("roof", "Power Relay (H1) turned OFF");
+
+  # Virtual Power Relay - Half 2 (for impulse mode)
+  - id: logical_power_h2
+    platform: template
+    name: "Power Relay (Half 2)"
+    icon: "mdi:power-plug"
+    internal: true
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_power_relay_h2).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+          ESP_LOGI("roof", "Power Relay (H2) turned ON");
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_power_relay_h2).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+          ESP_LOGI("roof", "Power Relay (H2) turned OFF");
+
+  # Virtual Siren/Horn Output
+  - id: logical_siren
+    platform: template
+    name: "Siren-Horn"
+    icon: "mdi:bullhorn"
+    internal: true
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_siren).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+          ESP_LOGI("roof", "Siren ON");
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_siren).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+          ESP_LOGI("roof", "Siren OFF");
+
+  # --- 3. AUXILIARY SWITCHES ---
+  # Generic auxiliary switches that can be mapped to any physical relay
+  # These are in addition to the 4 roof motor control switches
+
+  # Auxiliary Switch 1
+  - id: aux_switch_1
+    platform: template
+    name: "Auxiliary Switch 1"
+    icon: "mdi:lightning-bolt-outline"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_1).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+          ESP_LOGI("roof", "Auxiliary Switch 1 turned ON");
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_1).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+          ESP_LOGI("roof", "Auxiliary Switch 1 turned OFF");
+
+  # Auxiliary Switch 2
+  - id: aux_switch_2
+    platform: template
+    name: "Auxiliary Switch 2"
+    icon: "mdi:lightning-bolt-outline"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_2).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+          ESP_LOGI("roof", "Auxiliary Switch 2 turned ON");
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_2).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+          ESP_LOGI("roof", "Auxiliary Switch 2 turned OFF");
+
+  # Auxiliary Switch 3
+  - id: aux_switch_3
+    platform: template
+    name: "Auxiliary Switch 3"
+    icon: "mdi:lightning-bolt-outline"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_3).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+          ESP_LOGI("roof", "Auxiliary Switch 3 turned ON");
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_3).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+          ESP_LOGI("roof", "Auxiliary Switch 3 turned OFF");
+
+  # Auxiliary Switch 4
+  - id: aux_switch_4
+    platform: template
+    name: "Auxiliary Switch 4"
+    icon: "mdi:lightning-bolt-outline"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_4).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+          ESP_LOGI("roof", "Auxiliary Switch 4 turned ON");
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_4).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+          ESP_LOGI("roof", "Auxiliary Switch 4 turned OFF");
+
+  # Auxiliary Switch 5
+  - id: aux_switch_5
+    platform: template
+    name: "Auxiliary Switch 5"
+    icon: "mdi:lightning-bolt-outline"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_5).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+          ESP_LOGI("roof", "Auxiliary Switch 5 turned ON");
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_5).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+          ESP_LOGI("roof", "Auxiliary Switch 5 turned OFF");
+
+  # Auxiliary Switch 6
+  - id: aux_switch_6
+    platform: template
+    name: "Auxiliary Switch 6"
+    icon: "mdi:lightning-bolt-outline"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_6).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+          ESP_LOGI("roof", "Auxiliary Switch 6 turned ON");
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_6).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+          ESP_LOGI("roof", "Auxiliary Switch 6 turned OFF");
+
+  # Auxiliary Switch 7
+  - id: aux_switch_7
+    platform: template
+    name: "Auxiliary Switch 7"
+    icon: "mdi:lightning-bolt-outline"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_7).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+          ESP_LOGI("roof", "Auxiliary Switch 7 turned ON");
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_7).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+          ESP_LOGI("roof", "Auxiliary Switch 7 turned OFF");
+
+  # Auxiliary Switch 8
+  - id: aux_switch_8
+    platform: template
+    name: "Auxiliary Switch 8"
+    icon: "mdi:lightning-bolt-outline"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_8).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_on();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_on();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_on();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_on();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_on();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_on();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_on();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_on();
+          ESP_LOGI("roof", "Auxiliary Switch 8 turned ON");
+    turn_off_action:
+      - lambda: |-
+          std::string sel = id(cfg_aux_switch_8).current_option();
+          if (sel == "none") return;
+          if (sel == "phys_relay_0") id(phys_relay_0).turn_off();
+          else if (sel == "phys_relay_1") id(phys_relay_1).turn_off();
+          else if (sel == "phys_relay_2") id(phys_relay_2).turn_off();
+          else if (sel == "phys_relay_3") id(phys_relay_3).turn_off();
+          else if (sel == "phys_relay_4") id(phys_relay_4).turn_off();
+          else if (sel == "phys_relay_5") id(phys_relay_5).turn_off();
+          else if (sel == "phys_relay_6") id(phys_relay_6).turn_off();
+          else if (sel == "phys_relay_7") id(phys_relay_7).turn_off();
+          ESP_LOGI("roof", "Auxiliary Switch 8 turned OFF");
+
+  # === Aux Switch Startup Configuration ===
+  # Determines the switch state after every power cycle (ESP is source of truth)
+
+  - id: cfg_aux_switch_1_start_on
+    platform: template
+    name: "Aux Switch 1 - Start ON"
+    icon: "mdi:power-standby"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_aux_switch_1_start) = 1;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_aux_switch_1_start) = 0;'
+
+  - id: cfg_aux_switch_2_start_on
+    platform: template
+    name: "Aux Switch 2 - Start ON"
+    icon: "mdi:power-standby"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_aux_switch_2_start) = 1;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_aux_switch_2_start) = 0;'
+
+  - id: cfg_aux_switch_3_start_on
+    platform: template
+    name: "Aux Switch 3 - Start ON"
+    icon: "mdi:power-standby"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_aux_switch_3_start) = 1;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_aux_switch_3_start) = 0;'
+
+  - id: cfg_aux_switch_4_start_on
+    platform: template
+    name: "Aux Switch 4 - Start ON"
+    icon: "mdi:power-standby"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_aux_switch_4_start) = 1;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_aux_switch_4_start) = 0;'
+
+  - id: cfg_aux_switch_5_start_on
+    platform: template
+    name: "Aux Switch 5 - Start ON"
+    icon: "mdi:power-standby"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_aux_switch_5_start) = 1;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_aux_switch_5_start) = 0;'
+
+  - id: cfg_aux_switch_6_start_on
+    platform: template
+    name: "Aux Switch 6 - Start ON"
+    icon: "mdi:power-standby"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_aux_switch_6_start) = 1;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_aux_switch_6_start) = 0;'
+
+  - id: cfg_aux_switch_7_start_on
+    platform: template
+    name: "Aux Switch 7 - Start ON"
+    icon: "mdi:power-standby"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_aux_switch_7_start) = 1;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_aux_switch_7_start) = 0;'
+
+  - id: cfg_aux_switch_8_start_on
+    platform: template
+    name: "Aux Switch 8 - Start ON"
+    icon: "mdi:power-standby"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_aux_switch_8_start) = 1;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_aux_switch_8_start) = 0;'
+
+  # === Input Polarity Configuration ===
+  # OFF = Normally Open (NO): signal is true when contact closes
+  # ON  = Normally Closed (NC): signal is inverted (true when contact opens)
+
+  - id: cfg_input_0_nc
+    platform: template
+    name: "Input 0 - Normally Closed"
+    icon: "mdi:electric-switch"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_input_0_nc) = true;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_input_0_nc) = false;'
+
+  - id: cfg_input_1_nc
+    platform: template
+    name: "Input 1 - Normally Closed"
+    icon: "mdi:electric-switch"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_input_1_nc) = true;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_input_1_nc) = false;'
+
+  - id: cfg_input_2_nc
+    platform: template
+    name: "Input 2 - Normally Closed"
+    icon: "mdi:electric-switch"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_input_2_nc) = true;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_input_2_nc) = false;'
+
+  - id: cfg_input_3_nc
+    platform: template
+    name: "Input 3 - Normally Closed"
+    icon: "mdi:electric-switch"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_input_3_nc) = true;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_input_3_nc) = false;'
+
+  - id: cfg_input_4_nc
+    platform: template
+    name: "Input 4 - Normally Closed"
+    icon: "mdi:electric-switch"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_input_4_nc) = true;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_input_4_nc) = false;'
+
+  - id: cfg_input_5_nc
+    platform: template
+    name: "Input 5 - Normally Closed"
+    icon: "mdi:electric-switch"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_input_5_nc) = true;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_input_5_nc) = false;'
+
+  - id: cfg_input_6_nc
+    platform: template
+    name: "Input 6 - Normally Closed"
+    icon: "mdi:electric-switch"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_input_6_nc) = true;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_input_6_nc) = false;'
+
+  - id: cfg_input_7_nc
+    platform: template
+    name: "Input 7 - Normally Closed"
+    icon: "mdi:electric-switch"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    on_turn_on:
+      - lambda: 'id(global_cfg_input_7_nc) = true;'
+    on_turn_off:
+      - lambda: 'id(global_cfg_input_7_nc) = false;'
+
+# --- 3b. SPECIAL FUNCTION SELECTS ---
+select:
+  - id: cfg_estop
+    platform: template
+    name: "E-Stop Input"
+    icon: "mdi:stop-circle-outline"
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_estop) = id(cfg_estop).active_index().value_or(0);'
+
+  - id: cfg_wall_open
+    platform: template
+    name: "Wall Button Open Input"
+    icon: "mdi:gesture-tap-button"
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_wall_open) = id(cfg_wall_open).active_index().value_or(0);'
+
+  - id: cfg_wall_close
+    platform: template
+    name: "Wall Button Close Input"
+    icon: "mdi:gesture-tap-button"
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+    entity_category: config
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_wall_close) = id(cfg_wall_close).active_index().value_or(0);'
+
+  - id: cfg_unsafe_1
+    platform: template
+    name: "Unsafe Input 1"
+    icon: "mdi:alert-outline"
+    entity_category: config
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_unsafe_1) = id(cfg_unsafe_1).active_index().value_or(0);'
+
+  - id: cfg_unsafe_2
+    platform: template
+    name: "Unsafe Input 2"
+    icon: "mdi:alert-outline"
+    entity_category: config
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_unsafe_2) = id(cfg_unsafe_2).active_index().value_or(0);'
+
+  - id: cfg_unsafe_3
+    platform: template
+    name: "Unsafe Input 3"
+    icon: "mdi:alert-outline"
+    entity_category: config
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_unsafe_3) = id(cfg_unsafe_3).active_index().value_or(0);'
+
+  - id: cfg_unsafe_4
+    platform: template
+    name: "Unsafe Input 4"
+    icon: "mdi:alert-outline"
+    entity_category: config
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_unsafe_4) = id(cfg_unsafe_4).active_index().value_or(0);'
+
+  - id: cfg_siren
+    platform: template
+    name: "Siren-Horn Relay"
+    icon: "mdi:bullhorn"
+    entity_category: config
+    options:
+      - "none"
+      - "phys_relay_0"
+      - "phys_relay_1"
+      - "phys_relay_2"
+      - "phys_relay_3"
+      - "phys_relay_4"
+      - "phys_relay_5"
+      - "phys_relay_6"
+      - "phys_relay_7"
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_siren) = id(cfg_siren).active_index().value_or(0);'
+
+  - id: cfg_mount_parked
+    platform: template
+    name: "Mount Parked Input"
+    icon: "mdi:telescope"
+    entity_category: config
+    options:
+      - "none"
+      - "phys_input_0"
+      - "phys_input_1"
+      - "phys_input_2"
+      - "phys_input_3"
+      - "phys_input_4"
+      - "phys_input_5"
+      - "phys_input_6"
+      - "phys_input_7"
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_mount_parked) = id(cfg_mount_parked).active_index().value_or(0);'
+
+# --- 4. INPUT PRESS HANDLER ---
+# Central handler called by every phys_input on_press.
+# Checks which special functions (E-STOP, wall buttons) are assigned to this input.
+script:
+  - id: handle_input_press
+    parameters:
+      input_index: int
+    then:
+      - lambda: |-
+          std::string idx = "phys_input_" + std::to_string(input_index);
+
+          if (id(cfg_estop).current_option() == idx) {
+            ESP_LOGW("input", "E-STOP triggered by %s", idx.c_str());
+            id(estop_locked) = true;
+            id(stop_all_motors).execute();
+            id(alarm_observatory).publish_state("E-STOP ACTIVE");
+            id(status_observatory).publish_state("STOPPED");
+          } else if (id(cfg_wall_open).current_option() == idx) {
+            ESP_LOGI("input", "Wall button OPEN triggered by %s", idx.c_str());
+            id(sequence_open_roof).execute();
+          } else if (id(cfg_wall_close).current_option() == idx) {
+            ESP_LOGI("input", "Wall button CLOSE triggered by %s", idx.c_str());
+            id(sequence_close_roof).execute();
+          }
+
+# --- Unsafe Input Timing Configuration ---
+number:
+  - id: cfg_unsafe_1_arm_delay
+    platform: template
+    name: "Unsafe 1 Arm Delay"
+    icon: "mdi:timer-outline"
+    entity_category: config
+    min_value: 0
+    max_value: 300
+    step: 1
+    unit_of_measurement: "s"
+    mode: box
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_unsafe_1_arm_delay) = x;'
+
+  - id: cfg_unsafe_1_cooldown
+    platform: template
+    name: "Unsafe 1 Cooldown"
+    icon: "mdi:timer-lock-outline"
+    entity_category: config
+    min_value: 0
+    max_value: 3600
+    step: 10
+    unit_of_measurement: "s"
+    mode: box
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_unsafe_1_cooldown) = x;'
+
+  - id: cfg_unsafe_2_arm_delay
+    platform: template
+    name: "Unsafe 2 Arm Delay"
+    icon: "mdi:timer-outline"
+    entity_category: config
+    min_value: 0
+    max_value: 300
+    step: 1
+    unit_of_measurement: "s"
+    mode: box
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_unsafe_2_arm_delay) = x;'
+
+  - id: cfg_unsafe_2_cooldown
+    platform: template
+    name: "Unsafe 2 Cooldown"
+    icon: "mdi:timer-lock-outline"
+    entity_category: config
+    min_value: 0
+    max_value: 3600
+    step: 10
+    unit_of_measurement: "s"
+    mode: box
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_unsafe_2_cooldown) = x;'
+
+  - id: cfg_unsafe_3_arm_delay
+    platform: template
+    name: "Unsafe 3 Arm Delay"
+    icon: "mdi:timer-outline"
+    entity_category: config
+    min_value: 0
+    max_value: 300
+    step: 1
+    unit_of_measurement: "s"
+    mode: box
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_unsafe_3_arm_delay) = x;'
+
+  - id: cfg_unsafe_3_cooldown
+    platform: template
+    name: "Unsafe 3 Cooldown"
+    icon: "mdi:timer-lock-outline"
+    entity_category: config
+    min_value: 0
+    max_value: 3600
+    step: 10
+    unit_of_measurement: "s"
+    mode: box
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_unsafe_3_cooldown) = x;'
+
+  - id: cfg_unsafe_4_arm_delay
+    platform: template
+    name: "Unsafe 4 Arm Delay"
+    icon: "mdi:timer-outline"
+    entity_category: config
+    min_value: 0
+    max_value: 300
+    step: 1
+    unit_of_measurement: "s"
+    mode: box
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_unsafe_4_arm_delay) = x;'
+
+  - id: cfg_unsafe_4_cooldown
+    platform: template
+    name: "Unsafe 4 Cooldown"
+    icon: "mdi:timer-lock-outline"
+    entity_category: config
+    min_value: 0
+    max_value: 3600
+    step: 10
+    unit_of_measurement: "s"
+    mode: box
+    optimistic: true
+    on_value:
+      then:
+        - lambda: 'id(global_cfg_unsafe_4_cooldown) = x;'
+
+# --- 6. LIMIT SWITCH POLLING ---
+# TemplateBinarySensor doesn't auto-poll. This interval calls publish_state
+# on all virtual limit switches every 250ms so wait_until sees live values.
+# Uses phys_input_0..7 — the dummy board provides stubs for inputs 4..7.
+interval:
+  - interval: 250ms
+    then:
+      - lambda: |-
+          auto eval = [](const std::string& sel,
+                         bool i0, bool i1, bool i2, bool i3,
+                         bool i4, bool i5, bool i6, bool i7) -> bool {
+            if (sel == "none" || sel == "always_off") return false;
+            if (sel == "always_on") return true;
+            if (sel == "phys_input_0") return i0;
+            if (sel == "phys_input_1") return i1;
+            if (sel == "phys_input_2") return i2;
+            if (sel == "phys_input_3") return i3;
+            if (sel == "phys_input_4") return i4;
+            if (sel == "phys_input_5") return i5;
+            if (sel == "phys_input_6") return i6;
+            if (sel == "phys_input_7") return i7;
+            return false;
+          };
+          // Apply NC inversion per input (XOR with polarity config)
+          bool i0=id(phys_input_0).state ^ id(global_cfg_input_0_nc);
+          bool i1=id(phys_input_1).state ^ id(global_cfg_input_1_nc);
+          bool i2=id(phys_input_2).state ^ id(global_cfg_input_2_nc);
+          bool i3=id(phys_input_3).state ^ id(global_cfg_input_3_nc);
+          bool i4=id(phys_input_4).state ^ id(global_cfg_input_4_nc);
+          bool i5=id(phys_input_5).state ^ id(global_cfg_input_5_nc);
+          bool i6=id(phys_input_6).state ^ id(global_cfg_input_6_nc);
+          bool i7=id(phys_input_7).state ^ id(global_cfg_input_7_nc);
+          // Capture evaluation results to local variables for synchronous processing
+          bool o1 = eval(id(cfg_limit_open).current_option(), i0,i1,i2,i3,i4,i5,i6,i7);
+          bool oa1 = eval(id(cfg_limit_open_aux).current_option(), i0,i1,i2,i3,i4,i5,i6,i7);
+          bool c1 = eval(id(cfg_limit_close).current_option(), i0,i1,i2,i3,i4,i5,i6,i7);
+          bool ca1 = eval(id(cfg_limit_close_aux).current_option(), i0,i1,i2,i3,i4,i5,i6,i7);
+          bool o2 = eval(id(cfg_limit_open_2).current_option(), i0,i1,i2,i3,i4,i5,i6,i7);
+          bool oa2 = eval(id(cfg_limit_open_aux_2).current_option(), i0,i1,i2,i3,i4,i5,i6,i7);
+          bool c2 = eval(id(cfg_limit_close_2).current_option(), i0,i1,i2,i3,i4,i5,i6,i7);
+          bool ca2 = eval(id(cfg_limit_close_aux_2).current_option(), i0,i1,i2,i3,i4,i5,i6,i7);
+
+          id(logical_limit_open).publish_state(o1);
+          id(logical_limit_open_aux).publish_state(oa1);
+          id(logical_limit_close).publish_state(c1);
+          id(logical_limit_close_aux).publish_state(ca1);
+          id(logical_limit_open_2).publish_state(o2);
+          id(logical_limit_open_aux_2).publish_state(oa2);
+          id(logical_limit_close_2).publish_state(c2);
+          id(logical_limit_close_aux_2).publish_state(ca2);
+
+          // Unsafe Input Arming/Cooldown logic (0.25s per tick)
+          {
+            const float TICK = 0.25f;
+            auto unsafe_update = [&](
+              const std::string& sel,
+              float arm_delay, float cooldown_delay,
+              float& arm_timer, float& cooldown_timer,
+              esphome::template_::TemplateBinarySensor* sensor
+            ) {
+              bool raw = eval(sel, i0,i1,i2,i3,i4,i5,i6,i7);
+              bool currently_armed = sensor->state;
+              if (!currently_armed) {
+                if (raw) {
+                  arm_timer += TICK;
+                  if (arm_timer >= arm_delay) {
+                    arm_timer = arm_delay;
+                    cooldown_timer = 0.0f;
+                    sensor->publish_state(true);
+                  }
+                } else {
+                  arm_timer = 0.0f;
+                }
+              } else {
+                if (!raw) {
+                  cooldown_timer += TICK;
+                  if (cooldown_timer >= cooldown_delay) {
+                    cooldown_timer = cooldown_delay;
+                    arm_timer = 0.0f;
+                    sensor->publish_state(false);
+                  }
+                } else {
+                  cooldown_timer = 0.0f;
+                }
+              }
+            };
+            unsafe_update(id(cfg_unsafe_1).current_option(),
+              id(global_cfg_unsafe_1_arm_delay), id(global_cfg_unsafe_1_cooldown),
+              id(unsafe_1_arm_timer), id(unsafe_1_cooldown_timer), id(unsafe_input_1));
+            unsafe_update(id(cfg_unsafe_2).current_option(),
+              id(global_cfg_unsafe_2_arm_delay), id(global_cfg_unsafe_2_cooldown),
+              id(unsafe_2_arm_timer), id(unsafe_2_cooldown_timer), id(unsafe_input_2));
+            unsafe_update(id(cfg_unsafe_3).current_option(),
+              id(global_cfg_unsafe_3_arm_delay), id(global_cfg_unsafe_3_cooldown),
+              id(unsafe_3_arm_timer), id(unsafe_3_cooldown_timer), id(unsafe_input_3));
+            unsafe_update(id(cfg_unsafe_4).current_option(),
+              id(global_cfg_unsafe_4_arm_delay), id(global_cfg_unsafe_4_cooldown),
+              id(unsafe_4_arm_timer), id(unsafe_4_cooldown_timer), id(unsafe_input_4));
+          }
+          {
+            std::string mp_sel = id(cfg_mount_parked).current_option();
+            bool mp_val = (mp_sel == "none") ? true : eval(mp_sel, i0,i1,i2,i3,i4,i5,i6,i7);
+            id(mount_parked).publish_state(mp_val);
+          }
+          // Update combined limit globals so cover entity always has fresh values
+          // Using result variables directly to avoid stale .state reads
+          {
+            std::string log_o = id(cfg_limit_logic_open).current_option();
+            if (log_o == "aux") id(combined_limit_open) = oa1;
+            else if (log_o == "or") id(combined_limit_open) = o1 || oa1;
+            else if (log_o == "and") id(combined_limit_open) = o1 && oa1;
+            else id(combined_limit_open) = o1;
+
+            if (log_o == "aux") id(combined_limit_open_2) = oa2;
+            else if (log_o == "or") id(combined_limit_open_2) = o2 || oa2;
+            else if (log_o == "and") id(combined_limit_open_2) = o2 && oa2;
+            else id(combined_limit_open_2) = o2;
+
+            std::string log_c = id(cfg_limit_logic_close).current_option();
+            if (log_c == "aux") id(combined_limit_close) = ca1;
+            else if (log_c == "or") id(combined_limit_close) = c1 || ca1;
+            else if (log_c == "and") id(combined_limit_close) = c1 && ca1;
+            else id(combined_limit_close) = c1;
+
+            if (log_c == "aux") id(combined_limit_close_2) = ca2;
+            else if (log_c == "or") id(combined_limit_close_2) = c2 || ca2;
+            else if (log_c == "and") id(combined_limit_close_2) = c2 && ca2;
+            else id(combined_limit_close_2) = c2;
+          }
