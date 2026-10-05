@@ -3,7 +3,7 @@
 # WiFi-specific sensors for Home Assistant.
 # Only include this file on WiFi-based boards.
 #
-# Requires: features/system_monitor.yaml (base monitoring)
+# Requires: esphome-roro/features/system_monitor.yaml (base monitoring)
 # DO NOT include on Ethernet-only boards (e.g. Kincony KC868-A8)
 # =========================================================
 

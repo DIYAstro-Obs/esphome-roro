@@ -98,7 +98,7 @@ Write-Host ""
 
 # --- 2. PREPARE FILE LIST ---
 # We collect all items to be uploaded to avoid multiple password prompts
-$ItemsToDeploy = @("core", "hardware", "features", "network", "main.yaml")
+$ItemsToDeploy = @("esphome-roro", "ha-roro-controller.yaml")
 $ValidLocalPaths = @()
 
 foreach ($item in $ItemsToDeploy) {
@@ -168,8 +168,11 @@ if ($scpExitCode -eq 0) {
     Write-Host "=========================================" -ForegroundColor Green
     Write-Host ""
     Write-Host "Next steps:" -ForegroundColor Yellow
-    Write-Host "1. Open your ESPHome Dashboard in Home Assistant."
-    Write-Host "2. Click 'Install' on the 'ha-roro-controller'."
+    Write-Host "1. Make sure /config/esphome/secrets.yaml on Home Assistant contains these keys:"
+    Write-Host "   api_encryption_key, ota_password, web_username, web_password"
+    Write-Host "   (otherwise the Install stops with 'Secret ... not defined', see README, section Secrets)"
+    Write-Host "2. Open your ESPHome Dashboard in Home Assistant."
+    Write-Host "3. Click 'Install' on the 'ha-roro-controller'."
 } else {
     Write-Host ""
     Write-Host "=========================================" -ForegroundColor Red

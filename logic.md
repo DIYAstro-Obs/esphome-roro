@@ -1,6 +1,6 @@
 # Observatory Roof Controller — Logik-Dokumentation
 
-Stand: 2026-03-30 · Abgeleitet aus `core/logic_observatory.yaml` und `core/io_routing.yaml`
+Stand: 2026-03-30 · Abgeleitet aus `esphome-roro/core/logic_observatory.yaml` und `esphome-roro/core/io_routing.yaml`
 
 ---
 

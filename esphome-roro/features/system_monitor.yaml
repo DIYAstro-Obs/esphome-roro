@@ -5,7 +5,7 @@
 #
 # Includes: Free Heap, Min Free Heap, Uptime, Reset Reason
 # For WiFi-specific sensors (RSSI, IP), also include:
-#   features/system_monitor_wifi.yaml
+#   esphome-roro/features/system_monitor_wifi.yaml
 # =========================================================
 
 sensor:

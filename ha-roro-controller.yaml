@@ -209,41 +209,41 @@ ota:
 packages:
   # 1. GLOBAL CONFIGURATION (Hardware-independent)
   # Contains: roof_mode, timeouts, safety settings, limit logic
-  config_common: !include core/config_common.yaml
+  config_common: !include esphome-roro/core/config_common.yaml
 
   # 2. SELECT HARDWARE BOARD (Uncomment exactly one)
   # Each hardware file includes physical I/O + virtual interface
-  board: !include hardware/hw_kincony_kc868_a8.yaml
+  board: !include esphome-roro/hardware/hw_kincony_kc868_a8.yaml
 
   # 2b. NETWORK (Uncomment exactly one — Ethernet and WiFi cannot be combined)
   # WiFi additionally needs feature_sysmon_wifi below and wifi_ssid/wifi_password in secrets.yaml
-  network: !include network/ethernet_kincony_kc868_a8.yaml
-  #network: !include network/wifi.yaml
+  network: !include esphome-roro/network/ethernet_kincony_kc868_a8.yaml
+  #network: !include esphome-roro/network/wifi.yaml
 
   # 3. HARDWARE PINS (Physical I/O only)
-  hw_pins: !include hardware/hw_kincony_kc868_a8_pins.yaml
+  hw_pins: !include esphome-roro/hardware/hw_kincony_kc868_a8_pins.yaml
 
   # 3b. BOARD-AGNOSTIC ROUTING (globals + virtual interface + aux logic)
-  io_routing: !include core/io_routing.yaml
+  io_routing: !include esphome-roro/core/io_routing.yaml
 
   # 3. SELECT OPTIONAL FEATURES (Hardware-dependent)
   
   # I2C Current Sensor (INA219) — enable if hardware is present
-  #feature_current: !include features/ina219_real.yaml
+  #feature_current: !include esphome-roro/features/ina219_real.yaml
 
   # System Monitor (board-agnostic)
-  feature_sysmon: !include features/system_monitor.yaml
-  # WiFi signal + IP (only when network/wifi.yaml is used — keep disabled with Ethernet)
-  #feature_sysmon_wifi: !include features/system_monitor_wifi.yaml
+  feature_sysmon: !include esphome-roro/features/system_monitor.yaml
+  # WiFi signal + IP (only when esphome-roro/network/wifi.yaml is used — keep disabled with Ethernet)
+  #feature_sysmon_wifi: !include esphome-roro/features/system_monitor_wifi.yaml
 
   # 4. CORE LOGIC (Do not modify!)
   # Contains: sequences, cover entity, status management
-  logic: !include core/logic_observatory.yaml
+  logic: !include esphome-roro/core/logic_observatory.yaml
 
 # =========================================================
 # NOTES:
 # - All roof control uses logical_* entities (virtual interface)
-# - Physical I/O mapping is done in hardware/*.yaml files
+# - Physical I/O mapping is done in esphome-roro/hardware/*.yaml files
 # - Configure via Home Assistant UI:
 #   - config_common: roof_mode, timeouts, safety
 #   - hw_config: which inputs/outputs to use

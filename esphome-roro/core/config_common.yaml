@@ -76,7 +76,7 @@ globals:
     restore_value: true
     initial_value: '60.0'
 
-# NOTE: esp32: on_boot is defined in main.yaml to handle persistence
+# NOTE: esp32: on_boot is defined in ha-roro-controller.yaml to handle persistence
 # The globals and on_value triggers are defined above
 
 # --- 1. ROOF OPERATION MODE ---

@@ -27,12 +27,12 @@ if (-not $esphomeInstalled) {
     Write-Host "[+] ESPHome CLI is ready (Python 3.11)." -ForegroundColor Green
 }
 
-# 2. Determine the path to main.yaml
-$mainYamlPath = Join-Path $PSScriptRoot "..\main.yaml"
+# 2. Determine the path to ha-roro-controller.yaml
+$mainYamlPath = Join-Path $PSScriptRoot "..\ha-roro-controller.yaml"
 $projectDir = Join-Path $PSScriptRoot ".."
 
 if (-Not (Test-Path $mainYamlPath)) {
-    Write-Host "[!] Error: main.yaml could not be found at: $mainYamlPath" -ForegroundColor Red
+    Write-Host "[!] Error: ha-roro-controller.yaml could not be found at: $mainYamlPath" -ForegroundColor Red
     exit 1
 }
 
@@ -42,7 +42,7 @@ Write-Host "[*] Compiling $mainYamlPath ... Please wait." -ForegroundColor Yello
 Write-Host ""
 
 # 4. The actual ESPHome command using the Python 3.11 launcher
-py -3.11 -m esphome compile main.yaml
+py -3.11 -m esphome compile ha-roro-controller.yaml
 
 # 5. Evaluate the compilation result
 if ($LASTEXITCODE -eq 0) {

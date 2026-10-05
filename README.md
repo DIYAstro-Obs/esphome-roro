@@ -21,22 +21,25 @@ Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
 ## Project Structure
 
 ```
-main.yaml                   # Entry point, NVS restore, package includes
-core/
-  config_common.yaml        # Hardware-independent settings (modes, timings, safety)
-  io_routing.yaml           # Virtual interface, input routing, unsafe input logic
-  logic_observatory.yaml    # Roof control sequences and cover entity
-network/
-  ethernet_kincony_kc868_a8.yaml # Ethernet (default)
-  wifi.yaml                      # WiFi (alternative)
-hardware/
-  hw_kincony_kc868_a8.yaml       # KinCony KC868-A8 board configuration
-  hw_kincony_kc868_a8_pins.yaml  # Physical I/O definitions
-features/
-  ina219_real.yaml          # INA219 current sensor (optional)
-  system_monitor.yaml       # ESP32 diagnostics (heap, uptime, reset reason)
-  system_monitor_wifi.yaml  # WiFi diagnostics (optional, WiFi boards only)
+ha-roro-controller.yaml         # Entry point, NVS restore, package includes
+esphome-roro/
+  core/
+    config_common.yaml          # Hardware-independent settings (modes, timings, safety)
+    io_routing.yaml             # Virtual interface, input routing, unsafe input logic
+    logic_observatory.yaml      # Roof control sequences and cover entity
+  network/
+    ethernet_kincony_kc868_a8.yaml  # Ethernet (default)
+    wifi.yaml                       # WiFi (alternative)
+  hardware/
+    hw_kincony_kc868_a8.yaml        # KinCony KC868-A8 board configuration
+    hw_kincony_kc868_a8_pins.yaml   # Physical I/O definitions
+  features/
+    ina219_real.yaml            # INA219 current sensor (optional)
+    system_monitor.yaml         # ESP32 diagnostics (heap, uptime, reset reason)
+    system_monitor_wifi.yaml    # WiFi diagnostics (optional, WiFi boards only)
 ```
+
+Everything except the entry point lives in `esphome-roro/`. On Home Assistant all ESPHome devices share `/config/esphome/`, so the generic folder names (`core`, `hardware`, ...) are kept out of the top level to avoid clashes with other devices.
 
 ## Control Logic
 
@@ -291,34 +294,51 @@ Designed for **KinCony KC868-A8**:
 
 ## Network
 
-The controller uses Ethernet by default (KinCony KC868-A8, DHCP). To use WiFi instead, switch the network package in `main.yaml`:
+The controller uses Ethernet by default (KinCony KC868-A8, DHCP). To use WiFi instead, switch the network package in `ha-roro-controller.yaml`:
 
 ```yaml
-#network: !include network/ethernet_kincony_kc868_a8.yaml
-network: !include network/wifi.yaml
+#network: !include esphome-roro/network/ethernet_kincony_kc868_a8.yaml
+network: !include esphome-roro/network/wifi.yaml
 ```
 
-Also enable `feature_sysmon_wifi` in `main.yaml` (WiFi signal and IP diagnostics) and set `wifi_ssid` and `wifi_password` in your `secrets.yaml`. Ethernet and WiFi cannot be active at the same time (ESPHome rejects the configuration), so include exactly one network package.
+Also enable `feature_sysmon_wifi` in `ha-roro-controller.yaml` (WiFi signal and IP diagnostics) and set `wifi_ssid` and `wifi_password` in your `secrets.yaml`. Ethernet and WiFi cannot be active at the same time (ESPHome rejects the configuration), so include exactly one network package.
 
 For a fixed IP address, either reserve one in your router or enable the commented `manual_ip` block in the network file and add `static_ip`, `gateway` and `subnet` to your `secrets.yaml`.
 
 ## Secrets
 
-The API encryption key, the OTA password and the web interface login are not part of the repository. Copy `secrets.yaml.example` to `secrets.yaml` (ignored by git) and fill in your own values:
+The API encryption key, the OTA password and the web interface login are not part of the repository. The configuration needs these four keys:
 
 | Key | Purpose |
 |-----|---------|
-| `api_encryption_key` | Encrypts the connection to Home Assistant (32-byte base64 key) |
+| `api_encryption_key` | Encrypts the connection to Home Assistant (32-byte base64 key; generate one with the command in `secrets.yaml.example` or with the [key generator on esphome.io](https://esphome.io/components/api/#configuration-variables), which creates the key in your browser) |
 | `ota_password` | Protects OTA firmware updates |
-| `web_username` / `web_password` | Login for the built-in web interface |
+| `web_username` | User name for the built-in web interface |
+| `web_password` | Password for the built-in web interface |
 
-The ESPHome dashboard on Home Assistant reads its own `/config/esphome/secrets.yaml`, so add the same keys there as well. `deploy.ps1` does not upload `secrets.yaml`, so that the secrets of your other ESPHome devices are not overwritten.
+(`wifi_ssid` and `wifi_password` are only needed with `esphome-roro/network/wifi.yaml`, `static_ip`, `gateway` and `subnet` only with `manual_ip`; see "Network".)
+
+**Two places need these keys:**
+
+1. **Locally:** copy `secrets.yaml.example` to `secrets.yaml` (ignored by git) and fill in your own values. The local file is used for `esphome config` / `esphome compile` on your PC.
+2. **On Home Assistant (required before the first "Install"):** add the same four keys to `/config/esphome/secrets.yaml` (for example with the File editor or Studio Code Server add-on, keep the existing entries of your other devices):
+
+   ```yaml
+   api_encryption_key: "<32-byte base64 key>"
+   ota_password: "<password>"
+   web_username: "<user>"
+   web_password: "<password>"
+   ```
+
+   The firmware is built on Home Assistant from the values in this file, so these are the ones that end up on the device. `deploy.ps1` does not upload `secrets.yaml`, so that the secrets of your other ESPHome devices are not overwritten.
+
+If the ESPHome dashboard stops with `Secret '<name>' not defined`, that key is missing in `/config/esphome/secrets.yaml` on Home Assistant.
 
 After flashing, Home Assistant asks for the encryption key once (Settings → Devices & Services → ESPHome). Until then the device is not reachable from Home Assistant. The roof logic (wall buttons, limit switches, auto-close watchdog) runs on the ESP32 and keeps working.
 
 ## Deployment
 
-`scripts/deploy.ps1` copies the project to `/config/esphome/` on Home Assistant via SCP (the ESPHome dashboard then shows the device, click "Install"). Copy `scripts/deployconf` to `scripts/deployconf.secrets` (ignored by git) and set:
+`scripts/deploy.ps1` copies `ha-roro-controller.yaml` and the `esphome-roro/` folder to `/config/esphome/` on Home Assistant via SCP (the ESPHome dashboard then shows the device `ha-roro-controller`, click "Install"). Copy `scripts/deployconf` to `scripts/deployconf.secrets` (ignored by git) and set:
 
 | Key | Purpose |
 |-----|---------|
@@ -329,6 +349,11 @@ After flashing, Home Assistant asks for the encryption key once (Settings → De
 `HA_URL` and `HA_TOKEN` may stay in the file (the template lists them as reserved for tools that talk to the HA API), but `deploy.ps1` does not use them.
 
 Run `.\scripts\deploy.ps1 -DryRun` first: it prints the target (`user@host:port`) and the auth mode without connecting, so you can check that it points to the right system.
+
+**Workflow:**
+1. Once: add the four keys to `/config/esphome/secrets.yaml` on Home Assistant (see "Secrets").
+2. `.\scripts\deploy.ps1` copies the project to Home Assistant.
+3. In the ESPHome dashboard, click "Install" on `ha-roro-controller`.
 
 ## Web Interface
 

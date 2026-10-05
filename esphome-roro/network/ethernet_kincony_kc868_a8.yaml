@@ -1,9 +1,9 @@
 # =========================================================
 # NETWORK: Ethernet (KinCony KC868-A8, LAN8720)
 #
-# Include exactly ONE network package in main.yaml:
-#   network: !include network/ethernet_kincony_kc868_a8.yaml
-#   network: !include network/wifi.yaml
+# Include exactly ONE network package in ha-roro-controller.yaml:
+#   network: !include esphome-roro/network/ethernet_kincony_kc868_a8.yaml
+#   network: !include esphome-roro/network/wifi.yaml
 # ESPHome does not allow Ethernet and WiFi at the same time.
 # =========================================================
 #

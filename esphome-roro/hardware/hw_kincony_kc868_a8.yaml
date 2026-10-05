@@ -5,7 +5,7 @@
 # =========================================================
 
 # --- 1. NETWORK INTERFACE ---
-# Not defined here. Ethernet (LAN8720) or WiFi is selected in main.yaml
+# Not defined here. Ethernet (LAN8720) or WiFi is selected in ha-roro-controller.yaml
 # via the packages in network/ (exactly one of them).
 
 # --- 2. CORE I2C BUS ---
@@ -25,7 +25,7 @@ pcf8574:
 
 # --- 4. HARDWARE CONFIGURATION + VIRTUAL INTERFACE ---
 # NOTE: Physical I/O, config selects, and virtual template entities
-# are included via the packages system in main.yaml
+# are included via the packages system in ha-roro-controller.yaml
 
 # --- 5. AUXILIARY COMPONENTS ---
 # These are additional features not part of the core roof control

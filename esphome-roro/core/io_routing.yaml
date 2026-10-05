@@ -11,7 +11,7 @@
 #   - Interval polling to keep virtual limit switches up to date
 #
 # Assumes: phys_input_0..7 and phys_relay_0..7 are defined by the
-#          hardware pins file (hw_*_pins.yaml) included in main.yaml.
+#          hardware pins file (hw_*_pins.yaml) included in ha-roro-controller.yaml.
 # =========================================================
 
 # --- 0. PERSISTENT CONFIGURATION GLOBALS ---

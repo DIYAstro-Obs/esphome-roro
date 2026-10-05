@@ -1,12 +1,12 @@
 # =========================================================
 # NETWORK: WiFi
 #
-# Include exactly ONE network package in main.yaml:
-#   network: !include network/ethernet_kincony_kc868_a8.yaml
-#   network: !include network/wifi.yaml
+# Include exactly ONE network package in ha-roro-controller.yaml:
+#   network: !include esphome-roro/network/ethernet_kincony_kc868_a8.yaml
+#   network: !include esphome-roro/network/wifi.yaml
 # ESPHome does not allow Ethernet and WiFi at the same time.
 #
-# When using WiFi, also enable features/system_monitor_wifi.yaml in main.yaml.
+# When using WiFi, also enable esphome-roro/features/system_monitor_wifi.yaml in ha-roro-controller.yaml.
 # =========================================================
 #
 # Default: DHCP. For a fixed address either reserve one in your router

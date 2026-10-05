@@ -4,7 +4,7 @@
 # plus hardware-mapping selects (cfg_*) that save to globals.
 #
 # Globals, virtual switches, and routing logic are in:
-#   core/io_routing.yaml
+#   esphome-roro/core/io_routing.yaml
 # =========================================================
 
 # --- 1. BINARY SENSORS (Physical Inputs) ---
