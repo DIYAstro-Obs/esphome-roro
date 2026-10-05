@@ -1359,7 +1359,7 @@ script:
             id(sequence_open_roof).execute();
           } else if (id(cfg_wall_close).current_option() == idx) {
             ESP_LOGI("input", "Wall button CLOSE triggered by %s", idx.c_str());
-            id(sequence_close_roof).execute();
+            id(sequence_close_roof).execute(false);
           }
 
 # --- Unsafe Input Timing Configuration ---
@@ -1603,24 +1603,16 @@ interval:
           // Using result variables directly to avoid stale .state reads
           {
             std::string log_o = id(cfg_limit_logic_open).current_option();
-            if (log_o == "aux") id(combined_limit_open) = oa1;
-            else if (log_o == "or") id(combined_limit_open) = o1 || oa1;
-            else if (log_o == "and") id(combined_limit_open) = o1 && oa1;
-            else id(combined_limit_open) = o1;
+            id(combined_limit_open) = roro_limit(log_o, id(cfg_limit_open).current_option() != "none",
+                                              id(cfg_limit_open_aux).current_option() != "none", o1, oa1);
 
-            if (log_o == "aux") id(combined_limit_open_2) = oa2;
-            else if (log_o == "or") id(combined_limit_open_2) = o2 || oa2;
-            else if (log_o == "and") id(combined_limit_open_2) = o2 && oa2;
-            else id(combined_limit_open_2) = o2;
+            id(combined_limit_open_2) = roro_limit(log_o, id(cfg_limit_open_2).current_option() != "none",
+                                              id(cfg_limit_open_aux_2).current_option() != "none", o2, oa2);
 
             std::string log_c = id(cfg_limit_logic_close).current_option();
-            if (log_c == "aux") id(combined_limit_close) = ca1;
-            else if (log_c == "or") id(combined_limit_close) = c1 || ca1;
-            else if (log_c == "and") id(combined_limit_close) = c1 && ca1;
-            else id(combined_limit_close) = c1;
+            id(combined_limit_close) = roro_limit(log_c, id(cfg_limit_close).current_option() != "none",
+                                              id(cfg_limit_close_aux).current_option() != "none", c1, ca1);
 
-            if (log_c == "aux") id(combined_limit_close_2) = ca2;
-            else if (log_c == "or") id(combined_limit_close_2) = c2 || ca2;
-            else if (log_c == "and") id(combined_limit_close_2) = c2 && ca2;
-            else id(combined_limit_close_2) = c2;
+            id(combined_limit_close_2) = roro_limit(log_c, id(cfg_limit_close_2).current_option() != "none",
+                                              id(cfg_limit_close_aux_2).current_option() != "none", c2, ca2);
           }

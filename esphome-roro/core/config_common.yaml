@@ -7,6 +7,11 @@
 # These globals store configuration settings with NVS persistence
 # Select values are stored as int (index into options list)
 # Index 0 = first option, 1 = second option, etc.
+# C++ helpers used by the lambdas (paths are relative to the main YAML file)
+esphome:
+  includes:
+    - esphome-roro/core/roro_limits.h
+
 globals:
   # Operation Mode Selects (stored as index)
   - id: global_cfg_unsafe_action
@@ -344,6 +349,16 @@ switch:
   - id: cfg_require_parked
     platform: template
     name: "Require Mount Parked"
+    icon: "mdi:telescope"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+
+  # The parked check also applies to the automatic close (rain, unsafe input). Off by default:
+  # weather protection comes first, the alarm tells that the mount was not parked.
+  - id: cfg_require_parked_auto_close
+    platform: template
+    name: "Require Mount Parked for Auto-Close"
     icon: "mdi:telescope"
     entity_category: config
     optimistic: true

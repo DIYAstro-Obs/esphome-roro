@@ -352,6 +352,7 @@ async def test_a_blocked_auto_close_leaves_the_status_alone(roro):
     transient value when its close is refused (mount not parked)."""
     await apply_profile(roro, SINGLE, unsafe_action="auto_close", limits=False)
     await roro.switch("Require Mount Parked", True)
+    await roro.switch("Require Mount Parked for Auto-Close", True)  # so that the close is refused
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=25)
     await roro.sim_input(6, False)
@@ -411,9 +412,9 @@ async def test_an_unmapped_mount_input_counts_as_parked(roro):
     await roro.wait_status("CLOSED", timeout=25)
 
 
-async def test_rain_does_not_close_the_roof_over_an_unparked_mount(roro):
-    """Current behaviour, decision pending: 'Require Mount Parked' also blocks the automatic close, so in
-    rain the roof stays open while the mount is not parked (the watchdog retries every 5 s)."""
+async def test_rain_closes_the_roof_over_an_unparked_mount_by_default(roro):
+    """Weather protection comes first: the automatic close ignores 'Require Mount Parked' unless
+    'Require Mount Parked for Auto-Close' is on. The alarm says that the mount was not parked."""
     await apply_profile(roro, SINGLE, unsafe_action="auto_close")
     await roro.switch("Require Mount Parked", True)
     roro.cover_open()
@@ -422,11 +423,42 @@ async def test_rain_does_not_close_the_roof_over_an_unparked_mount(roro):
     await roro.settle(0.6)
 
     await roro.sim_input(5, True)  # rain
-    await roro.settle(12.0)
+    await roro.wait_status("CLOSED", timeout=30)
+
+    assert roro.alarm() == "Auto-Close: Unsafe! (mount NOT parked)"
+
+
+async def test_the_parked_check_can_also_apply_to_the_automatic_close(roro):
+    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+    await roro.switch("Require Mount Parked", True)
+    await roro.switch("Require Mount Parked for Auto-Close", True)
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=25)
+    await roro.sim_input(6, False)
+    await roro.settle(0.6)
+
+    await roro.sim_input(5, True)  # rain, but the mount is not parked
+    await roro.settle(12.0)  # the watchdog retries every 5 s
 
     assert roro.status() == "OPEN"
     assert roro.position(1) == pytest.approx(1.0, abs=0.02)
     assert roro.alarm() == "ERROR: Mount Not Parked!"
+
+
+async def test_a_manual_close_still_needs_the_parked_mount_in_rain(roro):
+    await apply_profile(roro, SINGLE)  # no auto action: rain is only displayed
+    await roro.switch("Require Mount Parked", True)
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=25)
+    await roro.sim_input(6, False)
+    await roro.sim_input(5, True)
+    await roro.settle(0.6)
+
+    roro.cover_close()  # an operator's close is not an automatic close
+
+    await roro.wait_alarm("ERROR: Mount Not Parked!", timeout=5)
+    await roro.settle(1.0)
+    assert roro.status() == "OPEN"
 
 
 # --- wall buttons ----------------------------------------------------------------------------

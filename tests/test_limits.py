@@ -79,18 +79,39 @@ async def test_a_dead_primary_switch_is_reported_with_primary_logic(roro):
     assert roro.status() == "INTERMEDIATE"  # the roof ran on, but no limit switch confirms a position
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="FINDING: logic 'and' with an unmapped aux limit switch can never succeed (the aux switch never "
-    "reports the limit), so every movement ends with 'Limit Not Reached'",
-)
-async def test_and_logic_without_an_aux_switch(roro):
-    await apply_profile(roro, SINGLE_ROOF)  # only the primary limit switches are mapped
-    await roro.select("Open Limit Logic", "and")
-    await roro.select("Close Limit Logic", "and")
+@pytest.mark.parametrize("profile", [SINGLE_ROOF, DUAL_SYNC], ids=lambda p: p.id)
+@pytest.mark.parametrize("logic", ["aux", "or", "and"])
+async def test_an_unmapped_aux_switch_does_not_take_part(roro, profile, logic):
+    """With only the primary switches mapped they decide, whatever the logic says (and/aux used to end
+    every movement with 'Limit Not Reached')."""
+    await apply_profile(roro, profile)
+    await roro.select("Open Limit Logic", logic)
+    await roro.select("Close Limit Logic", logic)
 
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
+    await roro.settle(0.3)
+    for half in range(1, profile.halves + 1):
+        assert roro.position(half) == pytest.approx(1.0, abs=0.02)
+
+    roro.cover_close()
+    await roro.wait_status("CLOSED", timeout=20)
+    for half in range(1, profile.halves + 1):
+        assert roro.position(half) == pytest.approx(0.0, abs=0.02)
+
+
+async def test_an_unmapped_primary_switch_leaves_the_aux_switch_in_charge(roro):
+    await apply_profile(roro, SINGLE_ROOF, limits=False, aux_limits=True)  # logic "primary" (default)
+
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+    await roro.settle(0.5)
+    assert AUX_OPEN[0] <= roro.position(1) <= AUX_OPEN[1]
+
+    roro.cover_close()
+    await roro.wait_status("CLOSED", timeout=20)
+    await roro.settle(0.5)
+    assert AUX_CLOSE[0] <= roro.position(1) <= AUX_CLOSE[1]
 
 
 # --- NC wiring of the limit switches -----------------------------------------------------------

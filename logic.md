@@ -138,6 +138,8 @@ flowchart TD
     ABORT_C(["ABORT\nalready closed"])
     MP{"cfg_require_parked\n== ON?"}
     MP2{"mount_parked\n== true?"}
+    MP3{"Auto-Close (Watchdog) UND\ncfg_require_parked_auto_close\n== OFF?"}
+    BYPASS(["weiter\nalarm = Auto-Close: Unsafe!\n(mount NOT parked)"])
     ABORT_MP(["ABORT\nalarm = ERROR: Mount Not Parked!\nstatus = vorheriger Status"])
     SG["STEP 2: Safety Guard\n(identisch zu OPEN\nbut für close limits/travel_time)"]
     S3["STEP 3: Warnsirene\n(identisch zu OPEN)"]
@@ -158,7 +160,10 @@ flowchart TD
     MP -->|nein| SG
     MP -->|ja| MP2
     MP2 -->|ja| SG
-    MP2 -->|nein| ABORT_MP
+    MP2 -->|nein| MP3
+    MP3 -->|ja| BYPASS
+    MP3 -->|nein| ABORT_MP
+    BYPASS --> SG
     SG --> S3 --> S4 --> S5 --> S6 --> S7
     S7 --> E1
     E1 -->|ja: Timeout = Erfolg| OK
@@ -323,7 +328,12 @@ flowchart LR
 ```
 
 > Gleiches Prinzip für `eval_limit_close_h1/h2` und alle H2-Varianten.
-> Die Wait-Condition in Step 6 wertet dieselbe Logik inline aus (kein Globals-Read, direkte Sensor-Reads).
+> Die Wait-Condition in Step 6 und das 250-ms-Interval verwenden dieselbe Funktion `roro_limit()`
+> (`esphome-roro/core/roro_limits.h`), die Wait-Condition mit direkten Sensor-Reads statt Globals.
+>
+> **Nicht zugeordnete Schalter zählen nicht mit:** Ist der Aux-Schalter `none`, entscheidet allein der primäre
+> Schalter (egal welche Logik); ist der primäre `none` und nur der Aux zugeordnet, entscheidet der Aux. Erst wenn
+> beide zugeordnet sind, gilt die Logik `primary`/`aux`/`or`/`and`.
 
 ---
 

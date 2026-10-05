@@ -102,7 +102,7 @@ flowchart TD
     %% ── CLOSE Sequence ───────────────────────────────────────
     subgraph SEQ_CLOSE["sequence_close_roof"]
         C1["STEP 1: Pre-Check\nStatus → Pre-Check..."]
-        C1 --> C1A{"cfg_require_parked=on\nUND mount NOT parked?"}
+        C1 --> C1A{"cfg_require_parked=on\nUND mount NOT parked\nUND (manuell ODER\nrequire_parked_auto_close)?"}
         C1A -->|ja| C_ERR1["Alarm → ERROR: Mount Not Parked!\nStatus → wie vor dem Pre-Check"]:::error
         C1A -->|nein| C2
 
@@ -246,7 +246,7 @@ Applies separately for open and close direction.
 
 If no limit switch is configured: travel time expiry counts as success. The logic is set once for open and once for close and applies to both halves; in the dual modes both halves have to reach their limit.
 
-A switch that is not mapped never reports the limit: with `aux` or `and` but no aux switch assigned, every movement ends with `Limit Not Reached`. `or` keeps working when one of the two switches fails (the roof then stops at the other one).
+A switch that is not mapped does not take part: with only the primary switch assigned it decides whatever the logic says (so `aux`, `or` and `and` behave like `primary`), and with only the aux switch assigned the aux switch decides. `or` also keeps working when one of two assigned switches fails (the roof then stops at the other one).
 
 > [!WARNING]
 > **Operating without Limit Switches**
@@ -313,6 +313,7 @@ Determines how the Watchdog should behave if an unsafe condition is met while th
 |---------|-------------|
 | `cfg_enable_siren` | Activate warning siren before each movement. Requires `cfg_siren` to be mapped to a relay. |
 | `cfg_require_parked` | Block closing if mount parked input is not active. Requires `cfg_mount_parked` to be mapped. |
+| `cfg_require_parked_auto_close` | Also apply that check to the **automatic** close (rain, unsafe input). Default **off**: the automatic close then closes the roof even if the mount is not parked (weather protection comes first) and sets the alarm `Auto-Close: Unsafe! (mount NOT parked)`. With it on, the roof stays open in rain until the mount is parked (`ERROR: Mount Not Parked!`, the watchdog retries every 5 s). A manual close always needs the parked mount. |
 
 ---
 

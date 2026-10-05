@@ -80,18 +80,20 @@ interface and the OTA paths, and everything that needs real hardware (PCF8574 po
 
 Behaviour that is unclear or possibly wrong is written as a test of the desired behaviour and marked
 `xfail(strict=True)` with a reason starting with `FINDING:`; it waits for a decision and turns red when the
-behaviour changes (then the marker goes). Open:
+behaviour changes (then the marker goes). Currently none are open.
 
-* Limit logic `and` (or `aux`) with an unmapped aux limit switch can never succeed: every movement ends with
-  `Limit Not Reached` (`test_and_logic_without_an_aux_switch`).
+Documented behaviour that was decided to stay as it is:
 
-Behaviour that is documented as it is today but still waits for a decision (regular tests, no `xfail`):
-
-* `Require Mount Parked` also blocks the automatic close: in rain the roof stays open while the mount is not
-  parked, the watchdog retries every 5 s (`test_rain_does_not_close_the_roof_over_an_unparked_mount`).
+* After a travel-time timeout an impulse drive gets no stop pulse (its state is unknown, a toggle drive would
+  start again). An external E-STOP circuit has to cover this; the README says so.
 
 Resolved:
 
+* A limit logic that needs an aux switch (`and`, `aux`) without a mapped aux switch ended every movement with
+  `Limit Not Reached`. An unmapped switch now does not take part (`roro_limit()`).
+* `Require Mount Parked` also blocked the automatic close, so the roof stayed open in rain while the mount was
+  not parked. The automatic close now ignores the check by default (alarm `Auto-Close: Unsafe! (mount NOT parked)`);
+  `Require Mount Parked for Auto-Close` brings the old behaviour back.
 * An impulse drive that keeps running after its pulse was not stopped by `Stop` or the E-STOP; a toggle drive
   could not reverse an opening roof. Both are handled by the stop pulse (`impulse_stop_h1/h2`).
 * The watchdog interfered with a running sequence in its pre-check and warning phase (visible with the default

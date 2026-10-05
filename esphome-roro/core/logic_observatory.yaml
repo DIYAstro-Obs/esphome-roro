@@ -119,10 +119,8 @@ script:
           std::string logic = id(cfg_limit_logic_open).current_option();
           bool primary = id(logical_limit_open).state;
           bool aux = id(logical_limit_open_aux).state;
-          if (logic == "aux") id(combined_limit_open) = aux;
-          else if (logic == "or") id(combined_limit_open) = primary || aux;
-          else if (logic == "and") id(combined_limit_open) = primary && aux;
-          else id(combined_limit_open) = primary;
+          id(combined_limit_open) = roro_limit(logic, id(cfg_limit_open).current_option() != "none",
+                                               id(cfg_limit_open_aux).current_option() != "none", primary, aux);
 
   # -------------------------------------------------------
   # REUSABLE: Evaluate Combined Limit State (Half 1 Close)
@@ -134,10 +132,8 @@ script:
           std::string logic = id(cfg_limit_logic_close).current_option();
           bool primary = id(logical_limit_close).state;
           bool aux = id(logical_limit_close_aux).state;
-          if (logic == "aux") id(combined_limit_close) = aux;
-          else if (logic == "or") id(combined_limit_close) = primary || aux;
-          else if (logic == "and") id(combined_limit_close) = primary && aux;
-          else id(combined_limit_close) = primary;
+          id(combined_limit_close) = roro_limit(logic, id(cfg_limit_close).current_option() != "none",
+                                               id(cfg_limit_close_aux).current_option() != "none", primary, aux);
 
   # -------------------------------------------------------
   # REUSABLE: Evaluate Combined Limit State (Half 2 Open)
@@ -149,10 +145,8 @@ script:
           std::string logic = id(cfg_limit_logic_open).current_option();
           bool primary = id(logical_limit_open_2).state;
           bool aux = id(logical_limit_open_aux_2).state;
-          if (logic == "aux") id(combined_limit_open_2) = aux;
-          else if (logic == "or") id(combined_limit_open_2) = primary || aux;
-          else if (logic == "and") id(combined_limit_open_2) = primary && aux;
-          else id(combined_limit_open_2) = primary;
+          id(combined_limit_open_2) = roro_limit(logic, id(cfg_limit_open_2).current_option() != "none",
+                                               id(cfg_limit_open_aux_2).current_option() != "none", primary, aux);
 
   # -------------------------------------------------------
   # REUSABLE: Evaluate Combined Limit State (Half 2 Close)
@@ -164,10 +158,8 @@ script:
           std::string logic = id(cfg_limit_logic_close).current_option();
           bool primary = id(logical_limit_close_2).state;
           bool aux = id(logical_limit_close_aux_2).state;
-          if (logic == "aux") id(combined_limit_close_2) = aux;
-          else if (logic == "or") id(combined_limit_close_2) = primary || aux;
-          else if (logic == "and") id(combined_limit_close_2) = primary && aux;
-          else id(combined_limit_close_2) = primary;
+          id(combined_limit_close_2) = roro_limit(logic, id(cfg_limit_close_2).current_option() != "none",
+                                               id(cfg_limit_close_aux_2).current_option() != "none", primary, aux);
 
   # -------------------------------------------------------
   # REUSABLE: Warning Siren Sequence
@@ -461,19 +453,13 @@ script:
               std::string logic = id(cfg_limit_logic_open).current_option();
               bool p1 = id(logical_limit_open).state;
               bool a1 = id(logical_limit_open_aux).state;
-              bool h1;
-              if (logic == "aux") h1 = a1;
-              else if (logic == "or") h1 = p1 || a1;
-              else if (logic == "and") h1 = p1 && a1;
-              else h1 = p1;
+              bool h1 = roro_limit(logic, id(cfg_limit_open).current_option() != "none",
+                                     id(cfg_limit_open_aux).current_option() != "none", p1, a1);
               if (mode == "single") return h1;
               bool p2 = id(logical_limit_open_2).state;
               bool a2 = id(logical_limit_open_aux_2).state;
-              bool h2;
-              if (logic == "aux") h2 = a2;
-              else if (logic == "or") h2 = p2 || a2;
-              else if (logic == "and") h2 = p2 && a2;
-              else h2 = p2;
+              bool h2 = roro_limit(logic, id(cfg_limit_open_2).current_option() != "none",
+                                     id(cfg_limit_open_aux_2).current_option() != "none", p2, a2);
               return h1 && h2;
           timeout: !lambda |-
             std::string mode = id(cfg_roof_mode).current_option();
@@ -542,6 +528,8 @@ script:
   # -------------------------------------------------------
   - id: sequence_close_roof
     mode: single
+    parameters:
+      auto_close: bool  # true when the auto-close watchdog starts the close (unsafe condition)
     then:
       - lambda: 'id(alarm_observatory).publish_state("CLEAR");'
       # ====================================================
@@ -585,6 +573,8 @@ script:
       # STEP 1: MOUNT PARKED CHECK
       # cfg_require_parked = off -> skip (pass-through).
       # cfg_mount_parked = "none" -> mount_parked = true -> passes.
+      # An automatic close (unsafe condition, e.g. rain) ignores the check unless
+      # cfg_require_parked_auto_close is on: the weather protection comes first, the alarm says so.
       # ====================================================
       - lambda: 'id(status_before_check) = id(status_observatory).state;'
       - text_sensor.template.publish:
@@ -592,9 +582,14 @@ script:
           state: "Pre-Check..."
       - lambda: |-
           if (id(cfg_require_parked).state && !id(mount_parked).state) {
-            id(alarm_observatory).publish_state("ERROR: Mount Not Parked!");
-            id(status_observatory).publish_state(id(status_before_check));
-            id(sequence_close_roof).stop();
+            if (auto_close && !id(cfg_require_parked_auto_close).state) {
+              ESP_LOGW("safety", "Auto-close although the mount is not parked");
+              id(alarm_observatory).publish_state("Auto-Close: Unsafe! (mount NOT parked)");
+            } else {
+              id(alarm_observatory).publish_state("ERROR: Mount Not Parked!");
+              id(status_observatory).publish_state(id(status_before_check));
+              id(sequence_close_roof).stop();
+            }
           }
 
       # ====================================================
@@ -668,19 +663,13 @@ script:
               std::string logic = id(cfg_limit_logic_close).current_option();
               bool p1 = id(logical_limit_close).state;
               bool a1 = id(logical_limit_close_aux).state;
-              bool h1;
-              if (logic == "aux") h1 = a1;
-              else if (logic == "or") h1 = p1 || a1;
-              else if (logic == "and") h1 = p1 && a1;
-              else h1 = p1;
+              bool h1 = roro_limit(logic, id(cfg_limit_close).current_option() != "none",
+                                     id(cfg_limit_close_aux).current_option() != "none", p1, a1);
               if (mode == "single") return h1;
               bool p2 = id(logical_limit_close_2).state;
               bool a2 = id(logical_limit_close_aux_2).state;
-              bool h2;
-              if (logic == "aux") h2 = a2;
-              else if (logic == "or") h2 = p2 || a2;
-              else if (logic == "and") h2 = p2 && a2;
-              else h2 = p2;
+              bool h2 = roro_limit(logic, id(cfg_limit_close_2).current_option() != "none",
+                                     id(cfg_limit_close_aux_2).current_option() != "none", p2, a2);
               return h1 && h2;
           timeout: !lambda |-
             std::string mode = id(cfg_roof_mode).current_option();
@@ -935,7 +924,7 @@ interval:
           // The close sequence publishes its own statuses (and clears the alarm when it starts), so
           // the reason is published afterwards, unless the sequence aborted with an error alarm
           // (E-STOP lock, mount not parked, ...), which must stay visible.
-          id(sequence_close_roof).execute();
+          id(sequence_close_roof).execute(true);
           if (id(alarm_observatory).state == "CLEAR") id(alarm_observatory).publish_state("Auto-Close: Unsafe!");
 
 # --- 5. COVER ENTITY ---
@@ -1017,7 +1006,9 @@ cover:
       - script.execute: sequence_open_roof
 
     close_action:
-      - script.execute: sequence_close_roof
+      - script.execute:
+          id: sequence_close_roof
+          auto_close: false
 
     stop_action:
       - script.execute: stop_all_motors
