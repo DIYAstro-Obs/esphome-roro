@@ -169,7 +169,7 @@ if ($scpExitCode -eq 0) {
     Write-Host ""
     Write-Host "Next steps:" -ForegroundColor Yellow
     Write-Host "1. Make sure /config/esphome/secrets.yaml on Home Assistant contains these keys:"
-    Write-Host "   api_encryption_key, ota_password, web_username, web_password"
+    Write-Host "   api_encryption_key, web_username, web_password"
     Write-Host "   (otherwise the Install stops with 'Secret ... not defined', see README, section Secrets)"
     Write-Host "2. Open your ESPHome Dashboard in Home Assistant."
     Write-Host "3. Click 'Install' on the 'ha-roro-controller'."

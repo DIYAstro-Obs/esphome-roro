@@ -307,12 +307,11 @@ For a fixed IP address, either reserve one in your router or enable the commente
 
 ## Secrets
 
-The API encryption key, the OTA password and the web interface login are not part of the repository. The configuration needs these four keys:
+The API encryption key and the web interface login are not part of the repository. The configuration needs these three keys:
 
 | Key | Purpose |
 |-----|---------|
-| `api_encryption_key` | Encrypts the connection to Home Assistant (32-byte base64 key; generate one with the command in `secrets.yaml.example` or with the [key generator on esphome.io](https://esphome.io/components/api/#configuration-variables), which creates the key in your browser) |
-| `ota_password` | Protects OTA firmware updates |
+| `api_encryption_key` | Encrypts the connection to Home Assistant and the OTA firmware updates (32-byte base64 key; generate one with the command in `secrets.yaml.example` or with the [key generator on esphome.io](https://esphome.io/components/api/#configuration-variables), which creates the key in your browser) |
 | `web_username` | User name for the built-in web interface |
 | `web_password` | Password for the built-in web interface |
 
@@ -321,11 +320,10 @@ The API encryption key, the OTA password and the web interface login are not par
 **Two places need these keys:**
 
 1. **Locally:** copy `secrets.yaml.example` to `secrets.yaml` (ignored by git) and fill in your own values. The local file is used for `esphome config` / `esphome compile` on your PC.
-2. **On Home Assistant (required before the first "Install"):** add the same four keys to `/config/esphome/secrets.yaml` (for example with the File editor or Studio Code Server add-on, keep the existing entries of your other devices):
+2. **On Home Assistant (required before the first "Install"):** add the same three keys to `/config/esphome/secrets.yaml` (for example with the File editor or Studio Code Server add-on, keep the existing entries of your other devices):
 
    ```yaml
    api_encryption_key: "<32-byte base64 key>"
-   ota_password: "<password>"
    web_username: "<user>"
    web_password: "<password>"
    ```
@@ -335,6 +333,14 @@ The API encryption key, the OTA password and the web interface login are not par
 If the ESPHome dashboard stops with `Secret '<name>' not defined`, that key is missing in `/config/esphome/secrets.yaml` on Home Assistant.
 
 After flashing, Home Assistant asks for the encryption key once (Settings → Devices & Services → ESPHome). Until then the device is not reachable from Home Assistant. The roof logic (wall buttons, limit switches, auto-close watchdog) runs on the ESP32 and keeps working.
+
+## OTA updates and ESPHome version
+
+OTA updates are encrypted with the same `api_encryption_key` (`ota: encryption:`), so there is no separate OTA password. This needs **ESPHome 2026.9.0 or newer** (`min_version` in `ha-roro-controller.yaml`):
+
+- **Home Assistant:** the ESPHome add-on must be 2026.9.0 or newer.
+- **Your PC** (for `esphome config`, `scripts/build.ps1`): ESPHome 2026.9 needs a recent Python (3.13 or newer). `build.ps1` uses `py -3`; update with `py -3 -m pip install -U esphome`.
+- **First update of an existing device:** a device that still runs firmware older than 2026.9.0 cannot accept encrypted OTA yet. If the upload fails, first install once with a temporary `password:` instead of `encryption:` (add it to the `ota:` block), then switch back to `encryption:` for the next update. A device without an OTA password (as in earlier versions of this project) should accept the first encrypted update directly.
 
 ## Deployment
 
@@ -351,7 +357,7 @@ After flashing, Home Assistant asks for the encryption key once (Settings → De
 Run `.\scripts\deploy.ps1 -DryRun` first: it prints the target (`user@host:port`) and the auth mode without connecting, so you can check that it points to the right system.
 
 **Workflow:**
-1. Once: add the four keys to `/config/esphome/secrets.yaml` on Home Assistant (see "Secrets").
+1. Once: add the three keys to `/config/esphome/secrets.yaml` on Home Assistant (see "Secrets").
 2. `.\scripts\deploy.ps1` copies the project to Home Assistant.
 3. In the ESPHome dashboard, click "Install" on `ha-roro-controller`.
 

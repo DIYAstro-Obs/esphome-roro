@@ -10,6 +10,8 @@ substitutions:
 
 esphome:
   name: ${name}
+  # Encrypted OTA (ota: encryption) needs ESPHome 2026.9.0 or newer
+  min_version: "2026.9.0"
   # === PERSISTENT CONFIGURATION RESTORE ===
   # Restores all select and number values from NVS on boot
   # Priority -100 ensures all components are initialized first
@@ -197,9 +199,11 @@ preferences:
 # === OTA UPDATE CONFIGURATION ===
 # Explicit OTA configuration for Over-The-Air updates
 # Uses mDNS/Auto-Discovery (ha-roro-controller.local)
+# "encryption:" encrypts the firmware transfer and authenticates the uploader with
+# the same key as the native API (api_encryption_key), so no separate OTA password.
 ota:
   - platform: esphome
-    password: !secret ota_password
+    encryption:
   - platform: web_server
 
 
