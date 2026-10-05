@@ -39,12 +39,17 @@ The simulation uses port 6053, run only one pytest process at a time.
 | `roro.py` | Test client: process start/restart, entity access, waiting, relay interlock check |
 | `profiles.py` | Installation profiles (roof mode, drive mode) applied through the `cfg_*` entities |
 | `test_roof_motion.py` | Regular behaviour: open/close, stagger, stop, E-STOP, unsafe, auto-close, wall button |
+| `test_impulse_modes.py` | Impulse drives (pulse length, power relay order, toggle vs. pair, jam, reversing, stop) |
 | `test_regressions.py` | Regression tests for the bugs found in the review (status after aborts and reboots, NC inputs) |
 | `ci/` | Dummy secrets and build variants for the firmware compile (CI and local) |
 | `run_checks.py` | Local runner (started by `scripts/check.ps1`): firmware compile + tests in WSL |
 
 Simulated wiring (relays 0/1 = H1 open/close, 2/3 = H2; inputs 0/1 = H1 limits open/close, 2/3 = H2,
 4 = E-STOP, 5 = rain, 6 = mount parked, 7 = wall button open) is documented in `profiles.py`.
+The roof model has three drive types, selected by the `Sim Drive` select: `relay` (moves while the relay is
+on), `impulse_pair` (a pulse on the open/close relay starts the travel, a pulse for the running direction stops
+it) and `impulse_toggle` (one relay per half: a pulse stops a running roof or starts it in the other direction).
+`Sim Needs Power` makes the drive accept pulses only while the power relay (relay 4 = H1, 5 = H2) is on.
 Inputs 4..7 are driven by the `Sim Input N` switches, `Sim Stuck` jams the roof, and
 `RORO_SIM_POS=<0..1>` presets the roof position when the program is restarted (`RORO_SIM_POS_H2`
 overrides the second half).
@@ -63,6 +68,15 @@ the suite stays green, and once the bug is fixed the test fails with `XPASS(stri
 
 ## Not covered yet
 
-Impulse drive modes (`single_impulse`, `dual_impulse`) need an impulse roof model in the simulation;
-limit-switch logic variants (`aux`, `or`, `and`), aux limit switches, siren, aux switches and the
-unknown-state policy `treat_as_open` have no scenarios yet.
+Limit-switch logic variants (`aux`, `or`, `and`), aux limit switches, NC limit switches, operation without
+limit switches, a jam of a single half, siren and warning delay, aux switches, unsafe arming delay and
+cooldown, several unsafe inputs and the remaining unsafe actions have no scenarios yet (planned blocks 2 and 3).
+
+## Findings kept as `xfail`
+
+Tests marked `xfail(strict=True)` with a reason starting with `FINDING:` describe behaviour that is unclear or
+possibly wrong and wait for a decision (they turn red when the behaviour changes, then the marker goes):
+
+* An impulse drive that keeps running after its pulse is not stopped by `Stop` or the E-STOP (`stop_all_motors`
+  only switches relays off).
+* A toggle drive stops on the pulse of the close sequence instead of reversing an opening roof.

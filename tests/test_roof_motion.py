@@ -1,25 +1,30 @@
-"""Behaviour of the roof sequences against the simulated roof (drive mode dual_relay).
+"""Behaviour of the roof sequences against the simulated roof.
 
-Every test runs against a freshly booted controller. The `roro` fixture also fails a test when
-both relays of one roof half were ever on at the same time.
+The basic open/close and the start timing run for every drive type (relay, impulse pair, impulse
+toggle) and roof mode; the other scenarios use the relay drive (impulse specifics are in
+test_impulse_modes.py). Every test runs against a freshly booted controller. The `roro` fixture
+also fails a test when both relays of one roof half were ever on at the same time.
 """
 import time
 
 import pytest
 
-from profiles import DUAL_RELAY_PROFILES, Profile, apply_profile
+from profiles import ALL_PROFILES, Profile, apply_profile
 
 pytestmark = pytest.mark.slow
 
 SINGLE = Profile("single", "single")
 STAGGER = Profile("dual_stagger", "dual_stagger")
+DRIVES = ["dual_relay", "dual_impulse", "single_impulse"]
+
+IMPULSE_S = 0.3  # impulse duration set by the profiles; the second half starts after the first impulse
 
 
 def all_relays_off(r) -> bool:
     return not any(r.relay(n) for n in range(8))
 
 
-@pytest.mark.parametrize("profile", DUAL_RELAY_PROFILES, ids=lambda p: p.id)
+@pytest.mark.parametrize("profile", ALL_PROFILES, ids=lambda p: p.id)
 async def test_open_and_close(roro, profile):
     await apply_profile(roro, profile)
 
@@ -38,31 +43,37 @@ async def test_open_and_close(roro, profile):
     assert all_relays_off(roro)
 
 
-async def test_stagger_starts_second_half_later(roro):
-    await apply_profile(roro, STAGGER)
+@pytest.mark.parametrize("drive", DRIVES)
+async def test_stagger_starts_second_half_later(roro, drive):
+    profile = Profile(f"dual_stagger-{drive}", "dual_stagger", drive)
+    await apply_profile(roro, profile)
     await roro.number("Stagger Delay (2nd Half)", 2)
 
     t0 = time.monotonic()
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=25)
 
-    h1 = roro.first_on("Hardware Relay 0", after=t0)
-    h2 = roro.first_on("Hardware Relay 2", after=t0)
+    h1 = roro.first_on(f"Hardware Relay {profile.open_relay(1)}", after=t0)
+    h2 = roro.first_on(f"Hardware Relay {profile.open_relay(2)}", after=t0)
     assert h1 is not None and h2 is not None
-    assert h2 - h1 == pytest.approx(2.0, abs=0.7)
+    # an impulse drive finishes the first impulse before the stagger delay starts
+    assert h2 - h1 == pytest.approx(2.0 + (IMPULSE_S if profile.impulse else 0.0), abs=0.7)
 
 
-async def test_dual_sync_starts_both_halves_together(roro):
-    await apply_profile(roro, Profile("dual_sync", "dual_sync"))
+@pytest.mark.parametrize("drive", DRIVES)
+async def test_dual_sync_starts_both_halves_together(roro, drive):
+    profile = Profile(f"dual_sync-{drive}", "dual_sync", drive)
+    await apply_profile(roro, profile)
 
     t0 = time.monotonic()
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
 
-    h1 = roro.first_on("Hardware Relay 0", after=t0)
-    h2 = roro.first_on("Hardware Relay 2", after=t0)
+    h1 = roro.first_on(f"Hardware Relay {profile.open_relay(1)}", after=t0)
+    h2 = roro.first_on(f"Hardware Relay {profile.open_relay(2)}", after=t0)
     assert h1 is not None and h2 is not None
-    assert abs(h2 - h1) < 0.5
+    # relay drive: at once; impulse drive: the second impulse follows the first one
+    assert abs(h2 - h1) < (0.5 + (IMPULSE_S if profile.impulse else 0.0))
 
 
 async def test_power_relay_delay_is_skipped_without_a_power_relay(roro):

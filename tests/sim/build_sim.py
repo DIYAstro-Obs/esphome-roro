@@ -8,6 +8,7 @@ they cannot drift from the firmware.
 Usage: python tests/sim/build_sim.py <output_dir>
 """
 import pathlib
+import re
 import shutil
 import sys
 
@@ -79,6 +80,77 @@ def _sim_inputs() -> str:
     return out
 
 
+# The roof model (one tick every 100 ms). Three drive types, chosen by the "Sim Drive" select:
+#   relay           the roof moves while the open (or close) relay is on (H-bridge)
+#   impulse_pair    a pulse on the open relay starts the opening, on the close relay the closing;
+#                   the roof then runs to the limit. A pulse for the direction that is already
+#                   running stops it (garage door drive).
+#   impulse_toggle  one relay per half: a pulse stops a running roof, otherwise it starts in the
+#                   direction opposite to the last one (at a limit: away from it).
+# Relays: H1 open/close = 0/1, H2 = 2/3, power relays 4 (H1) and 5 (H2). Toggle drives use
+# relay 0 (H1) and 2 (H2) for both functions.
+SIM_DRIVE_SELECT = """\
+  - platform: template
+    name: "Sim Drive"
+    id: sim_drive
+    options:
+      - "relay"
+      - "impulse_pair"
+      - "impulse_toggle"
+    initial_option: "relay"
+    optimistic: true
+"""
+
+MODEL = """\
+interval:
+  - interval: 100ms
+    then:
+      - lambda: |-
+          const float dt = 0.1f;
+          const float travel = ${sim_travel_s};
+          const std::string drive = id(sim_drive).current_option();
+          const bool needs_power = id(sim_needs_power).state;
+          const bool stuck = id(sim_stuck).state;
+          bool r[8] = {id(phys_relay_0).state, id(phys_relay_1).state, id(phys_relay_2).state,
+                       id(phys_relay_3).state, id(phys_relay_4).state, id(phys_relay_5).state,
+                       id(phys_relay_6).state, id(phys_relay_7).state};
+          int prev = id(sim_prev_relays);
+          int now = 0;
+          for (int i = 0; i < 8; i++) if (r[i]) now |= (1 << i);
+          id(sim_prev_relays) = now;
+          auto rising = [&](int i) { return r[i] && !(prev & (1 << i)); };
+
+          auto step = [&](float &pos, int &dir, int &last_dir, int open_r, int close_r, int power_r) {
+            if (drive == "relay") {
+              dir = (r[open_r] && !r[close_r]) ? 1 : ((r[close_r] && !r[open_r]) ? -1 : 0);
+            } else if (!needs_power || r[power_r]) {
+              if (drive == "impulse_toggle") {  // one relay per half (open_r)
+                if (rising(open_r)) {
+                  if (dir != 0) { last_dir = dir; dir = 0; }
+                  else if (pos >= 1.0f) dir = -1;
+                  else if (pos <= 0.0f) dir = 1;
+                  else dir = -last_dir;
+                }
+              } else {  // pair drive
+                if (rising(open_r)) dir = (dir == 1) ? 0 : 1;
+                if (rising(close_r)) dir = (dir == -1) ? 0 : -1;
+              }
+            }
+            if (dir != 0 && !stuck) {
+              pos += dir * dt / travel;
+              if (pos >= 1.0f) { pos = 1.0f; if (dir == 1) { dir = 0; last_dir = 1; } }
+              if (pos <= 0.0f) { pos = 0.0f; if (dir == -1) { dir = 0; last_dir = -1; } }
+            }
+          };
+          step(id(sim_pos_h1), id(sim_dir_h1), id(sim_last_dir_h1), 0, 1, 4);
+          step(id(sim_pos_h2), id(sim_dir_h2), id(sim_last_dir_h2), 2, 3, 5);
+          id(phys_input_0).publish_state(id(sim_pos_h1) >= 1.0f);
+          id(phys_input_1).publish_state(id(sim_pos_h1) <= 0.0f);
+          id(phys_input_2).publish_state(id(sim_pos_h2) >= 1.0f);
+          id(phys_input_3).publish_state(id(sim_pos_h2) <= 0.0f);
+"""
+
+
 def hw_sim_yaml(select_part: str) -> str:
     return f"""{HW_SIM_HEADER}
 esphome:
@@ -103,6 +175,24 @@ globals:
   - id: sim_pos_h2
     type: float
     initial_value: "0.0"
+  # travel direction of each half (-1 closing, 0 stopped, 1 opening) and the last direction
+  # (the toggle drive starts in the opposite direction)
+  - id: sim_dir_h1
+    type: int
+    initial_value: "0"
+  - id: sim_dir_h2
+    type: int
+    initial_value: "0"
+  - id: sim_last_dir_h1
+    type: int
+    initial_value: "-1"
+  - id: sim_last_dir_h2
+    type: int
+    initial_value: "-1"
+  # relay states of the previous tick as a bit mask (edge detection for the impulse drives)
+  - id: sim_prev_relays
+    type: int
+    initial_value: "0"
 
 binary_sensor:
 {_inputs()}
@@ -110,6 +200,12 @@ switch:
 {_relays()}{_sim_inputs()}  - platform: template
     name: "Sim Stuck"
     id: sim_stuck
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  # an impulse is only accepted while the power relay of that half (relay 4 = H1, 5 = H2) is on
+  - platform: template
+    name: "Sim Needs Power"
+    id: sim_needs_power
     optimistic: true
     restore_mode: ALWAYS_OFF
 
@@ -125,26 +221,7 @@ sensor:
     lambda: 'return id(sim_pos_h2);'
     update_interval: 100ms
 
-interval:
-  - interval: 100ms
-    then:
-      - lambda: |-
-          const float dt = 0.1f;
-          const float travel = ${{sim_travel_s}};
-          auto step = [&](float &pos, bool open, bool close) {{
-            if (id(sim_stuck).state) return;
-            if (open && !close) pos += dt / travel;
-            else if (close && !open) pos -= dt / travel;
-            if (pos > 1.0f) pos = 1.0f;
-            if (pos < 0.0f) pos = 0.0f;
-          }};
-          step(id(sim_pos_h1), id(phys_relay_0).state, id(phys_relay_1).state);
-          step(id(sim_pos_h2), id(phys_relay_2).state, id(phys_relay_3).state);
-          id(phys_input_0).publish_state(id(sim_pos_h1) >= 1.0f);
-          id(phys_input_1).publish_state(id(sim_pos_h1) <= 0.0f);
-          id(phys_input_2).publish_state(id(sim_pos_h2) >= 1.0f);
-          id(phys_input_3).publish_state(id(sim_pos_h2) <= 0.0f);
-
+{MODEL}
 {select_part}"""
 
 
@@ -159,6 +236,9 @@ def build(out: pathlib.Path) -> None:
     pins = (REPO / "esphome-roro/hardware/hw_kincony_kc868_a8_pins.yaml").read_text(encoding="utf-8")
     marker = "# --- 3. HARDWARE CONFIGURATION SELECTS ---"
     select_part = pins[pins.index(marker):]
+    # the simulation's own select joins the cfg_* selects of the real pins file
+    select_part, count = re.subn(r"^select:[ \t]*\n", "select:\n" + SIM_DRIVE_SELECT, select_part, count=1, flags=re.M)
+    assert count == 1, "select: block not found in the pins file"
     (out / "esphome-roro/hardware/hw_sim.yaml").write_text(hw_sim_yaml(select_part), encoding="utf-8")
 
     # reuse substitutions + esphome: block (incl. on_boot config restore) of the real entry file

@@ -146,6 +146,22 @@ class Roro:
                 return t
         return None
 
+    def pulses(self, name: str, after: float = 0.0):
+        """(on, off) times of the on/off cycles of a switch after `after`; off is None while it is on."""
+        result = []
+        on_time = None
+        for t, domain, n, value in self.events:
+            if domain != "switch" or n != name or t < after:
+                continue
+            if value is True and on_time is None:
+                on_time = t
+            elif value is False and on_time is not None:
+                result.append((on_time, t))
+                on_time = None
+        if on_time is not None:
+            result.append((on_time, None))
+        return result
+
     async def wait_for(self, domain, name, predicate, timeout=15.0, what=""):
         deadline = time.monotonic() + timeout
         while True:
