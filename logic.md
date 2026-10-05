@@ -440,13 +440,35 @@ flowchart TD
     KEEP(["Status unverändert\n(OPEN / CLOSED / E-STOP ACTIVE)"])
     SET_STOP(["status = STOPPED"])
     COVER["cover: current_operation = IDLE\npublish_state"]
+    IMP["impulse_stop_h1 / h2\n(new_dir = 0)"]
 
     START --> SCRIPTS --> RELAYS --> FLAGS --> STATUS
     STATUS -->|OPEN, CLOSED, E-STOP ACTIVE| KEEP
     STATUS -->|sonst| SET_STOP
     KEEP --> COVER
     SET_STOP --> COVER
+    COVER --> IMP
 ```
+
+### Stopp-Impuls bei Impulsantrieben (`impulse_stop_h1` / `h2`)
+
+Ein Impulsantrieb fährt nach dem Startimpuls von selbst weiter, Relais ausschalten stoppt ihn also nicht. Jeder
+Startimpuls merkt sich die Fahrtrichtung der Hälfte (`impulse_dir_h1/h2`: 1 öffnet, -1 schließt). Der Stopp ist
+ein weiterer Impuls auf das Relais der laufenden Richtung (Toggle-Antrieb: dasselbe Relais), mit Power-Relais und
+Verzögerung wie beim Start, danach 500 ms Ruhe.
+
+| Aufruf | `new_dir` | Wirkung |
+|---|---|---|
+| `stop_all_motors` (Stop, E-STOP) | 0 | Impuls, wenn die Hälfte läuft |
+| PRE-STEP von `sequence_open_roof` | 1 | Impuls nur, wenn die Hälfte **schließt** |
+| PRE-STEP von `sequence_close_roof` | -1 | Impuls nur, wenn die Hälfte **öffnet** |
+
+Es wird **kein** Impuls gesendet, wenn die Hälfte schon am Endschalter steht (der Antrieb hält selbst an, ein Impuls
+würde einen Toggle-Antrieb wieder starten), wenn die Hälfte nicht gestartet wurde (z. B. Stagger-Wartezeit) oder
+nach einem Fahrzeit-Timeout ("Limit Not Reached", Antriebszustand unbekannt). Eine Sequenz löscht die gemerkten
+Richtungen in STEP 7. Das PRE-STEP stoppt einen Antrieb, der noch in die Gegenrichtung läuft, vor der Warnzeit:
+so kehrt auch ein Toggle-Antrieb um (Stopp-Impuls, dann Startimpuls), und ein Paar-Antrieb läuft nicht während der
+Warnzeit weiter.
 
 ---
 

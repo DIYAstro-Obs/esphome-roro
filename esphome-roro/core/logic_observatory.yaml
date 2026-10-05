@@ -88,6 +88,17 @@ globals:
     type: uint32_t
     initial_value: "0"
 
+  # Impulse drives: direction of the drive of each half after its start pulse (1 opening,
+  # -1 closing, 0 idle). The drive keeps running by itself, so a stop needs a pulse; this tells
+  # impulse_stop_h1/h2 whether and in which direction to pulse. Cleared at the end of a sequence
+  # and after a stop pulse.
+  - id: impulse_dir_h1
+    type: int
+    initial_value: "0"
+  - id: impulse_dir_h2
+    type: int
+    initial_value: "0"
+
   # Status before a sequence enters "Pre-Check..."; written back when the sequence aborts
   # (unsafe condition, mount not parked, missing limit/travel time), so the status never
   # stays on "Pre-Check..." and the auto-close watchdog keeps seeing the real roof state.
@@ -207,6 +218,13 @@ script:
       - cover.template.publish:
           id: cover_observatory_roof
           current_operation: IDLE
+      # Impulse drives keep running after their pulse: stop them with a pulse
+      - script.execute:
+          id: impulse_stop_h1
+          new_dir: 0
+      - script.execute:
+          id: impulse_stop_h2
+          new_dir: 0
 
   # -------------------------------------------------------
   # START MOTORS: OPEN
@@ -316,6 +334,16 @@ script:
       - script.stop: impulse_close_h1
       - script.stop: impulse_close_h2
       - script.stop: sequence_warning_siren
+      # Impulse drives: a drive that still runs in the opposite direction is stopped first
+      - script.execute:
+          id: impulse_stop_h1
+          new_dir: 1
+      - script.execute:
+          id: impulse_stop_h2
+          new_dir: 1
+      - wait_until:
+          condition:
+            lambda: 'return !id(impulse_stop_h1).is_running() && !id(impulse_stop_h2).is_running();'
       - switch.turn_off: logical_motor_close
       - switch.turn_off: logical_motor_close_2
       - switch.turn_off: logical_power_h1
@@ -464,6 +492,9 @@ script:
       # Always runs — turning off an already-off motor is safe.
       # Power relay delayed off: motor must fully stop before cutting power.
       # ====================================================
+      - lambda: |-
+          id(impulse_dir_h1) = 0;
+          id(impulse_dir_h2) = 0;
       - switch.turn_off: logical_motor_open
       - switch.turn_off: logical_motor_open_2
       - delay: !lambda 'return ((id(cfg_power_relay_h1).current_option() != "none") || (id(cfg_power_relay_h2).current_option() != "none")) ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
@@ -523,6 +554,16 @@ script:
       - script.stop: impulse_open_h1
       - script.stop: impulse_open_h2
       - script.stop: sequence_warning_siren
+      # Impulse drives: a drive that still runs in the opposite direction is stopped first
+      - script.execute:
+          id: impulse_stop_h1
+          new_dir: -1
+      - script.execute:
+          id: impulse_stop_h2
+          new_dir: -1
+      - wait_until:
+          condition:
+            lambda: 'return !id(impulse_stop_h1).is_running() && !id(impulse_stop_h2).is_running();'
       - switch.turn_off: logical_motor_open
       - switch.turn_off: logical_motor_open_2
       - switch.turn_off: logical_power_h1
@@ -657,6 +698,9 @@ script:
       # STEP 7: STOP MOTORS
       # Power relay delayed off: motor must fully stop before cutting power.
       # ====================================================
+      - lambda: |-
+          id(impulse_dir_h1) = 0;
+          id(impulse_dir_h2) = 0;
       - switch.turn_off: logical_motor_close
       - switch.turn_off: logical_motor_close_2
       - delay: !lambda 'return ((id(cfg_power_relay_h1).current_option() != "none") || (id(cfg_power_relay_h2).current_option() != "none")) ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
@@ -707,6 +751,7 @@ script:
       - switch.turn_on: logical_power_h1
       - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
       - switch.turn_on: logical_motor_open
+      - lambda: 'id(impulse_dir_h1) = 1;'
       - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
       - switch.turn_off: logical_motor_open
       - switch.turn_off: logical_power_h1
@@ -720,6 +765,7 @@ script:
       - switch.turn_on: logical_power_h1
       - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
       - switch.turn_on: logical_motor_close
+      - lambda: 'id(impulse_dir_h1) = -1;'
       - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
       - switch.turn_off: logical_motor_close
       - switch.turn_off: logical_power_h1
@@ -733,6 +779,7 @@ script:
       - switch.turn_on: logical_power_h2
       - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
       - switch.turn_on: logical_motor_open_2
+      - lambda: 'id(impulse_dir_h2) = 1;'
       - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
       - switch.turn_off: logical_motor_open_2
       - switch.turn_off: logical_power_h2
@@ -746,9 +793,104 @@ script:
       - switch.turn_on: logical_power_h2
       - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
       - switch.turn_on: logical_motor_close_2
+      - lambda: 'id(impulse_dir_h2) = -1;'
       - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
       - switch.turn_off: logical_motor_close_2
       - switch.turn_off: logical_power_h2
+
+  # -------------------------------------------------------
+  # IMPULSE: stop pulse (Half 1)
+  # An impulse drive keeps running after its start pulse, so it is stopped with one more pulse
+  # on the relay of the running direction (toggle drives: the shared relay).
+  #   new_dir = 0   plain stop (Stop button, E-STOP): pulse if the drive runs
+  #   new_dir = +-1 request for that direction: pulse only if the drive runs the OTHER way, so a
+  #                 reversing roof is stopped first (a toggle drive would stop on a start pulse
+  #                 anyway, a pair drive would otherwise keep running during the warning time)
+  # No pulse when the drive has reached its limit (it stops by itself; a pulse would start a
+  # toggle drive again). A travel-time timeout without limit switch does not send one either.
+  # -------------------------------------------------------
+  - id: impulse_stop_h1
+    mode: single
+    parameters:
+      new_dir: int
+    then:
+      # the drive stopped by itself at its limit
+      - lambda: |-
+          int dir = id(impulse_dir_h1);
+          if ((dir == 1 && id(combined_limit_open)) || (dir == -1 && id(combined_limit_close))) {
+            id(impulse_dir_h1) = 0;
+          }
+      - if:
+          condition:
+            lambda: |-
+              int dir = id(impulse_dir_h1);
+              if (dir == 0) return false;
+              if (new_dir != 0 && dir == new_dir) return false;
+              return true;
+          then:
+            - switch.turn_on: logical_power_h1
+            - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+            - if:
+                condition:
+                  lambda: 'return id(impulse_dir_h1) == 1;'
+                then:
+                  - switch.turn_on: logical_motor_open
+                  - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
+                  - switch.turn_off: logical_motor_open
+                else:
+                  - switch.turn_on: logical_motor_close
+                  - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
+                  - switch.turn_off: logical_motor_close
+            - switch.turn_off: logical_power_h1
+            - lambda: 'id(impulse_dir_h1) = 0;'
+            - delay: 500ms  # let the drive settle before the next command
+
+  # -------------------------------------------------------
+  # IMPULSE: stop pulse (Half 2)
+  # An impulse drive keeps running after its start pulse, so it is stopped with one more pulse
+  # on the relay of the running direction (toggle drives: the shared relay).
+  #   new_dir = 0   plain stop (Stop button, E-STOP): pulse if the drive runs
+  #   new_dir = +-1 request for that direction: pulse only if the drive runs the OTHER way, so a
+  #                 reversing roof is stopped first (a toggle drive would stop on a start pulse
+  #                 anyway, a pair drive would otherwise keep running during the warning time)
+  # No pulse when the drive has reached its limit (it stops by itself; a pulse would start a
+  # toggle drive again). A travel-time timeout without limit switch does not send one either.
+  # -------------------------------------------------------
+  - id: impulse_stop_h2
+    mode: single
+    parameters:
+      new_dir: int
+    then:
+      # the drive stopped by itself at its limit
+      - lambda: |-
+          int dir = id(impulse_dir_h2);
+          if ((dir == 1 && id(combined_limit_open_2)) || (dir == -1 && id(combined_limit_close_2))) {
+            id(impulse_dir_h2) = 0;
+          }
+      - if:
+          condition:
+            lambda: |-
+              int dir = id(impulse_dir_h2);
+              if (dir == 0) return false;
+              if (new_dir != 0 && dir == new_dir) return false;
+              return true;
+          then:
+            - switch.turn_on: logical_power_h2
+            - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+            - if:
+                condition:
+                  lambda: 'return id(impulse_dir_h2) == 1;'
+                then:
+                  - switch.turn_on: logical_motor_open_2
+                  - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
+                  - switch.turn_off: logical_motor_open_2
+                else:
+                  - switch.turn_on: logical_motor_close_2
+                  - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
+                  - switch.turn_off: logical_motor_close_2
+            - switch.turn_off: logical_power_h2
+            - lambda: 'id(impulse_dir_h2) = 0;'
+            - delay: 500ms  # let the drive settle before the next command
 
 # --- 4. AUTO-CLOSE WATCHDOG ---
 # Checks every 5s if the roof is open while an unsafe condition is active.

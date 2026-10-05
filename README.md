@@ -193,8 +193,10 @@ All values are persisted to NVS flash and survive power cycles.
 
 **Impulse drives.** The firmware treats `single_impulse` and `dual_impulse` alike: it only distinguishes "relay" from "impulse". What makes a drive a toggle drive is the mapping: assign the same relay to `cfg_motor_open` and `cfg_motor_close` (for each half). A movement is started like this: power relay on (if assigned), wait `cfg_power_relay_delay`, relay pulse of `cfg_impulse_duration`, power relay off. The drive is expected to run on by itself; the controller then waits for the limit switch or the travel time. With two halves the second pulse follows the first one (`dual_sync`) or after the stagger delay (`dual_stagger`).
 
+**Stopping an impulse drive.** Switching a relay off does not stop a drive that runs on after its pulse, so `Stop` and the E-STOP send a **stop pulse** on the relay of the running direction (with power relay and delay as at the start). The same stop pulse is sent first when you request the opposite direction while the roof moves, so a toggle drive reverses with two pulses (stop, then start) and a pair drive does not keep running during the warning time. No pulse is sent when the half already stands on its limit switch, when it was not started yet (stagger delay) or after a travel-time timeout (`Limit Not Reached`): a toggle drive would start again on a pulse, and the real drive state is unknown after a timeout.
+
 > [!WARNING]
-> **Known limitations of impulse drives.** `Stop` and the E-STOP only switch the relays off, they do not send a stop pulse, so a drive that keeps running after its pulse is **not** stopped. A close request while the roof is opening sends one pulse; a pair drive reverses, a toggle drive just stops. Cut the motor power outside the controller (E-STOP circuit) if you use an impulse drive.
+> **Do not rely on the controller alone to stop an impulse drive.** The stop pulse needs the controller, the relay and the drive's own logic to work; after a travel-time timeout without limit switch, the drive may still be running. Cut the motor power with an E-STOP circuit outside the controller.
 
 ---
 

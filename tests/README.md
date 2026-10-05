@@ -72,11 +72,11 @@ Limit-switch logic variants (`aux`, `or`, `and`), aux limit switches, NC limit s
 limit switches, a jam of a single half, siren and warning delay, aux switches, unsafe arming delay and
 cooldown, several unsafe inputs and the remaining unsafe actions have no scenarios yet (planned blocks 2 and 3).
 
-## Findings kept as `xfail`
+## Findings
 
-Tests marked `xfail(strict=True)` with a reason starting with `FINDING:` describe behaviour that is unclear or
-possibly wrong and wait for a decision (they turn red when the behaviour changes, then the marker goes):
+Behaviour that is unclear or possibly wrong is written as a test of the desired behaviour and marked
+`xfail(strict=True)` with a reason starting with `FINDING:`; it waits for a decision and turns red when the
+behaviour changes (then the marker goes). Currently there are none open. Resolved findings:
 
-* An impulse drive that keeps running after its pulse is not stopped by `Stop` or the E-STOP (`stop_all_motors`
-  only switches relays off).
-* A toggle drive stops on the pulse of the close sequence instead of reversing an opening roof.
+* An impulse drive that keeps running after its pulse was not stopped by `Stop` or the E-STOP; a toggle drive
+  could not reverse an opening roof. Both are handled by the stop pulse (`impulse_stop_h1/h2`).
