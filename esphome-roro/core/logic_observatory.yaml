@@ -25,10 +25,19 @@ button:
     name: "Reset E-STOP Lockout"
     icon: "mdi:lock-reset"
     on_press:
-      - lambda: 'id(estop_locked) = false;'
-      - text_sensor.template.publish:
-          id: status_observatory
-          state: "STOPPED"
+      # The lock stays while the E-STOP input is still active (button pressed / NC loop open)
+      - if:
+          condition:
+            lambda: 'return id(estop_input_active);'
+          then:
+            - lambda: |-
+                ESP_LOGW("estop", "Reset refused: E-STOP input is still active");
+                id(alarm_observatory).publish_state("E-STOP ACTIVE: release the E-STOP first");
+          else:
+            - lambda: 'id(estop_locked) = false;'
+            - text_sensor.template.publish:
+                id: status_observatory
+                state: "STOPPED"
 
   - platform: template
     name: "Override: Mark Roof as OPEN"

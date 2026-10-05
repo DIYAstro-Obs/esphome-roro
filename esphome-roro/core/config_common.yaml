@@ -29,10 +29,11 @@ globals:
     type: int
     restore_value: true
     initial_value: '0'
+  # Index into the options of cfg_unknown_policy; 1 = treat_as_open (default, safety first)
   - id: global_cfg_unknown_policy
     type: int
     restore_value: true
-    initial_value: '0'
+    initial_value: '1'
 
   # Timing Settings (float for decimal values)
   - id: global_cfg_stagger_delay
@@ -165,8 +166,9 @@ select:
     entity_category: config
     options:
       - "ignore"
-      - "treat_as_open"
+      - "treat_as_open"   # default (global_cfg_unknown_policy initial_value = 1)
     optimistic: true
+    initial_option: "treat_as_open"
     on_value:
       then:
         - lambda: 'id(global_cfg_unknown_policy) = id(cfg_unknown_policy).active_index().value_or(0);'
@@ -185,6 +187,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 3
     on_value:
       then:
         - lambda: 'id(global_cfg_stagger_delay) = x;'
@@ -201,6 +204,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 5
     on_value:
       then:
         - lambda: 'id(global_cfg_warning_delay) = x;'
@@ -218,6 +222,7 @@ number:
     unit_of_measurement: "ms"
     mode: box
     optimistic: true
+    initial_value: 500
     on_value:
       then:
         - lambda: 'id(global_cfg_impulse_duration_h1) = x;'
@@ -234,6 +239,7 @@ number:
     unit_of_measurement: "ms"
     mode: box
     optimistic: true
+    initial_value: 500
     on_value:
       then:
         - lambda: 'id(global_cfg_impulse_duration_h2) = x;'
@@ -250,6 +256,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 1
     on_value:
       then:
         - lambda: 'id(global_cfg_power_relay_delay) = x;'
@@ -266,6 +273,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 60
     on_value:
       then:
         - lambda: 'id(global_cfg_travel_time_open_h1) = x;'
@@ -282,6 +290,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 60
     on_value:
       then:
         - lambda: 'id(global_cfg_travel_time_close_h1) = x;'
@@ -298,6 +307,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 60
     on_value:
       then:
         - lambda: 'id(global_cfg_travel_time_open_h2) = x;'
@@ -314,6 +324,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 60
     on_value:
       then:
         - lambda: 'id(global_cfg_travel_time_close_h2) = x;'

@@ -142,6 +142,61 @@ async def test_estop_stops_and_locks_until_reset(roro):
     await roro.wait_status("OPEN", timeout=20)
 
 
+async def test_estop_reset_is_refused_while_the_input_is_active(roro):
+    await apply_profile(roro, SINGLE)
+
+    await roro.sim_input(4, True)  # E-STOP pressed
+    await roro.wait_alarm("E-STOP ACTIVE", timeout=3)
+    await roro.settle(0.6)  # the E-STOP input is evaluated by the 250 ms poll
+
+    await roro.press("Reset E-STOP Lockout")  # still pressed: refused
+    await roro.wait_alarm("E-STOP ACTIVE: release the E-STOP first", timeout=3)
+    roro.cover_open()
+    await roro.settle(1.5)
+    assert all_relays_off(roro)
+    assert roro.position(1) == pytest.approx(0.0, abs=0.02)
+
+    await roro.sim_input(4, False)  # released
+    await roro.settle(0.6)
+    await roro.press("Reset E-STOP Lockout")
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=20)
+
+
+async def test_default_policy_closes_a_half_open_roof_in_rain(roro):
+    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+    assert roro.value("select", "Watchdog: Unknown State Policy") == "treat_as_open"
+
+    roro.cover_open()
+    await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 10, "motor running")
+    await roro.settle(1.0)
+    roro.cover_stop()  # roof stands halfway, status INTERMEDIATE
+    await roro.wait_stopped()
+    await roro.settle(1.0)
+
+    await roro.sim_input(5, True)  # rain
+    await roro.wait_status("CLOSED", timeout=30)
+    assert roro.position(1) == pytest.approx(0.0, abs=0.02)
+
+
+async def test_policy_ignore_leaves_a_half_open_roof_alone(roro):
+    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+    await roro.select("Watchdog: Unknown State Policy", "ignore")
+
+    roro.cover_open()
+    await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 10, "motor running")
+    await roro.settle(1.0)
+    roro.cover_stop()
+    await roro.wait_stopped()
+    await roro.settle(1.0)
+
+    await roro.sim_input(5, True)  # rain, the watchdog checks every 5 s
+    await roro.settle(12.0)
+    assert roro.status() == "INTERMEDIATE"
+    assert all_relays_off(roro)
+    assert 0.0 < roro.position(1) < 1.0
+
+
 async def test_unsafe_input_prevents_opening(roro):
     await apply_profile(roro, SINGLE, unsafe_action="prevent_open")
 

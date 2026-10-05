@@ -39,6 +39,21 @@ async def apply_profile(
     estop: bool = True,
 ):
     """Configure the controller like a finished installation with the given profile."""
+    # Test-friendly timing. The firmware defaults are production values (5 s warning, 60 s travel
+    # time, 10 s unsafe arming delay, 60 s cooldown) and would make every scenario slow.
+    await r.number("Warning Delay", 0)
+    await r.number("Stagger Delay (2nd Half)", 0)
+    await r.number("Power Relay Delay", 0)  # otherwise every half waits 1 s, also without a power relay
+    for name in (
+        "Travel Time Open (Half 1)",
+        "Travel Time Close (Half 1)",
+        "Travel Time Open (Half 2)",
+        "Travel Time Close (Half 2)",
+    ):
+        await r.number(name, 5)  # the roof model needs 3 s for a full travel
+    await r.number("Unsafe 1 Arm Delay", 0)
+    await r.number("Unsafe 1 Cooldown", 0)
+
     await r.select("Roof Mode", profile.roof_mode)
     await r.select("Motor Control Mode", profile.control_mode)
 

@@ -159,7 +159,7 @@ The device reports the roof through the cover `Observatory Roof` and two text se
 
 - **With limit switches the status follows the hardware**, also after a reboot, after a stop at the end of the travel, after an aborted sequence or when the roof was moved by hand. The buttons `Override: Mark Roof as OPEN/CLOSED` therefore only matter without limit switches (see "Operating without Limit Switches").
 - **An aborted sequence gives the previous status back.** The reason is in `Alarm Status`: `ERROR: Unsafe Condition!`, `ERROR: Mount Not Parked!`, `ERROR: No Limit + No Travel Time!`, `E-STOP ACTIVE`; a limit that is not reached in time gives `ERROR: Limit Not Reached!`. `Auto-Close: Unsafe!` marks an automatic close, `WARNING: Roof drifted from ... limit!` a roof that left a limit switch while idle.
-- **E-STOP** (`cfg_estop`): stops all motors, locks the roof and shows `E-STOP ACTIVE`. While locked, open and close requests are refused until `Reset E-STOP Lockout` is pressed. The lock is not stored: after a reboot it is cleared, but an E-STOP input that is still active at boot triggers again. The input follows its NC/NO setting (see "Input Polarity"), so a wire break in an NC loop triggers the E-STOP.
+- **E-STOP** (`cfg_estop`): stops all motors, locks the roof and shows `E-STOP ACTIVE`. While locked, open and close requests are refused until `Reset E-STOP Lockout` is pressed. The reset only works once the E-STOP input is inactive again (button released, NC loop closed); otherwise it is refused and `Alarm Status` shows `E-STOP ACTIVE: release the E-STOP first`. The lock is not stored: after a reboot it is cleared, but an E-STOP input that is still active at boot triggers again. The input follows its NC/NO setting (see "Input Polarity"), so a wire break in an NC loop triggers the E-STOP.
 
 ## Configuration
 
@@ -238,23 +238,25 @@ If no limit switch is configured: travel time expiry counts as success.
 > [!WARNING]
 > **Operating without Limit Switches**
 > It is technically possible to operate the roof without any limit switches (e.g. for garage door motors with internal mechanical limits). However, doing this is **highly discouraged for an autonomous observatory**.
-> Without physical limit switches, the controller will be completely blind regarding the true position of the roof. Furthermore, after a power outage, the controller is unable to restore the "OPEN" state (the status becomes `INTERMEDIATE`), which means the **Auto-Close Watchdog will NOT trigger during rain or other unsafe conditions** unless `cfg_unknown_policy` is `treat_as_open`. With limit switches the status is derived from them again after a reboot.
+> Without physical limit switches, the controller will be completely blind regarding the true position of the roof. Furthermore, after a power outage, the controller is unable to restore the "OPEN" state (the status becomes `INTERMEDIATE`). With the default `cfg_unknown_policy = treat_as_open` the Auto-Close Watchdog still closes the roof during rain or other unsafe conditions; with `ignore` it would **not**. With limit switches the status is derived from them again after a reboot.
 
 ---
 
 ### Timing Settings
 
-| Setting | Range | Description |
-|---------|-------|-------------|
-| `cfg_travel_time_open_h1` | 5–300 s | Measured travel time for H1 opening. Used as timeout. |
-| `cfg_travel_time_close_h1` | 5–300 s | Measured travel time for H1 closing. |
-| `cfg_travel_time_open_h2` | 5–300 s | Measured travel time for H2 opening. |
-| `cfg_travel_time_close_h2` | 5–300 s | Measured travel time for H2 closing. |
-| `cfg_stagger_delay` | 0–30 s | Delay between H1 and H2 start in `dual_stagger` mode. |
-| `cfg_warning_delay` | 0–30 s | Warning time before every movement (status `Warning...`). The siren sounds during it if `cfg_enable_siren` is on; the time runs also without siren. 0 = no delay. |
-| `cfg_impulse_duration_h1` | 100–2000 ms | Length of relay pulse for impulse mode H1. |
-| `cfg_impulse_duration_h2` | 100–2000 ms | Length of relay pulse for impulse mode H2. |
-| `cfg_power_relay_delay` | 0–10 s | Delay after power relay ON (before motor start) and after motor OFF (before power relay OFF). |
+Defaults apply to a freshly flashed device; every value you change is stored and survives a reboot.
+
+| Setting | Range | Default | Description |
+|---------|-------|---------|-------------|
+| `cfg_travel_time_open_h1` | 5–300 s | 60 s | Measured travel time for H1 opening. Used as timeout. |
+| `cfg_travel_time_close_h1` | 5–300 s | 60 s | Measured travel time for H1 closing. |
+| `cfg_travel_time_open_h2` | 5–300 s | 60 s | Measured travel time for H2 opening. |
+| `cfg_travel_time_close_h2` | 5–300 s | 60 s | Measured travel time for H2 closing. |
+| `cfg_stagger_delay` | 0–30 s | 3 s | Delay between H1 and H2 start in `dual_stagger` mode. |
+| `cfg_warning_delay` | 0–30 s | 5 s | Warning time before every movement (status `Warning...`). The siren sounds during it if `cfg_enable_siren` is on; the time runs also without siren. 0 = no delay. |
+| `cfg_impulse_duration_h1` | 100–2000 ms | 500 ms | Length of relay pulse for impulse mode H1. |
+| `cfg_impulse_duration_h2` | 100–2000 ms | 500 ms | Length of relay pulse for impulse mode H2. |
+| `cfg_power_relay_delay` | 0–10 s | 1 s | Delay after power relay ON (before motor start) and after motor OFF (before power relay OFF). |
 
 Timeout for a movement = `max(travel_time_h1, stagger_delay + travel_time_h2)`.
 
@@ -267,8 +269,8 @@ Up to 4 unsafe condition inputs (e.g. rain, wind, power failure). Each has:
 | Setting | Description |
 |---------|-------------|
 | `cfg_unsafe_N` | Which physical input (0–7) to use, or `none` |
-| `cfg_unsafe_N_arm_delay` | Input must be active continuously for this many seconds before it is considered armed (0–300 s) |
-| `cfg_unsafe_N_cooldown` | After the input goes inactive, it stays armed for this many seconds before clearing (0–3600 s) |
+| `cfg_unsafe_N_arm_delay` | Input must be active continuously for this many seconds before it is considered armed (0–300 s, default 10 s) |
+| `cfg_unsafe_N_cooldown` | After the input goes inactive, it stays armed for this many seconds before clearing (0–3600 s, default 60 s) |
 
 The global action `cfg_unsafe_action` defines what happens when any armed unsafe input is active:
 
@@ -287,8 +289,8 @@ Determines how the Watchdog should behave if an unsafe condition is met while th
 
 | Option | Description |
 |--------|-------------|
-| `ignore` | Default: Only auto-close if the state is explicitly "OPEN". |
-| `treat_as_open` | Safety-first: every status other than `CLOSED` (`INTERMEDIATE`, `STOPPED`, an error, or empty) counts as open. If rain/unsafe is armed, trigger auto-close. With limit switches `CLOSED` follows the close limit switch. |
+| `treat_as_open` | Default, safety first: every status other than `CLOSED` (`INTERMEDIATE`, `STOPPED`, an error, or empty) counts as open. If rain/unsafe is armed, trigger auto-close. With limit switches `CLOSED` follows the close limit switch. Without limit switches an unknown roof is closed once per unsafe event (the motors run for the travel time, then the status is `CLOSED`). |
+| `ignore` | Only auto-close if the status is explicitly "OPEN". A roof that stands halfway or is unknown is left as it is. |
 
 ---
 

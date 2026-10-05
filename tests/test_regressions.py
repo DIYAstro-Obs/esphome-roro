@@ -29,6 +29,49 @@ async def test_configuration_survives_a_reboot(roro):
     assert roro.value("number", "Warning Delay") == pytest.approx(4.0)
 
 
+DEFAULTS = {
+    ("number", "Stagger Delay (2nd Half)"): 3,
+    ("number", "Warning Delay"): 5,
+    ("number", "Impulse Duration (Half 1)"): 500,
+    ("number", "Impulse Duration (Half 2)"): 500,
+    ("number", "Power Relay Delay"): 1,
+    ("number", "Travel Time Open (Half 1)"): 60,
+    ("number", "Travel Time Close (Half 1)"): 60,
+    ("number", "Travel Time Open (Half 2)"): 60,
+    ("number", "Travel Time Close (Half 2)"): 60,
+    **{("number", f"Unsafe {n} Arm Delay"): 10 for n in range(1, 5)},
+    **{("number", f"Unsafe {n} Cooldown"): 60 for n in range(1, 5)},
+    ("select", "Watchdog: Unknown State Policy"): "treat_as_open",
+    ("select", "Roof Mode"): "single",
+    ("select", "Motor Control Mode"): "dual_relay",
+}
+
+
+@pytest.mark.parametrize("key", list(DEFAULTS), ids=lambda k: k[1])
+async def test_documented_defaults_after_the_first_boot(roro, key):
+    """The template entities and the persisted globals both start with the documented default;
+    a global's initial_value alone never reached a fresh device."""
+    domain, name = key
+    expected = DEFAULTS[key]
+    if domain == "number":
+        assert roro.value(domain, name) == pytest.approx(expected)
+    else:
+        assert roro.value(domain, name) == expected
+
+
+async def test_changed_values_win_over_the_defaults_after_a_reboot(roro):
+    await roro.number("Warning Delay", 7)
+    await roro.number("Unsafe 2 Cooldown", 90)
+    await roro.select("Watchdog: Unknown State Policy", "ignore")
+
+    await roro.restart()
+
+    assert roro.value("number", "Warning Delay") == pytest.approx(7)
+    assert roro.value("number", "Unsafe 2 Cooldown") == pytest.approx(90)
+    assert roro.value("select", "Watchdog: Unknown State Policy") == "ignore"
+    assert roro.value("number", "Stagger Delay (2nd Half)") == pytest.approx(3)  # untouched: default
+
+
 # --- BUG-1: an aborted sequence must give the previous status back -------------------------
 async def test_aborted_close_keeps_previous_status(roro):
     await apply_profile(roro, SINGLE)
@@ -149,11 +192,11 @@ async def test_nc_estop_does_not_trigger_when_the_loop_closes_again(roro):
     await roro.sim_input(4, True)
     await roro.sim_input(4, False)
     await roro.wait_alarm("E-STOP ACTIVE", timeout=3)
+
+    await roro.sim_input(4, True)  # loop closed again: no new E-STOP, the lock stays until reset
+    await roro.settle(0.8)
     await roro.press("Reset E-STOP Lockout")
     await roro.wait_status("CLOSED", timeout=3)  # roof stands on the close limit
-
-    await roro.sim_input(4, True)  # loop closed again: no new E-STOP
-    await roro.settle(0.6)
 
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)

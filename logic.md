@@ -375,7 +375,7 @@ flowchart TD
     A3 -->|CLOSED| SKIP
     A3 -->|sonst: leer / INTERMEDIATE / STOPPED / ERROR| A4
     A4 -->|ignore| SKIP
-    A4 -->|treat_as_open| UCHK
+    A4 -->|treat_as_open\n(Standard)| UCHK
     UCHK -->|nein| SKIP
     UCHK -->|ja| AUTOCLOSE
 ```
@@ -398,6 +398,8 @@ flowchart TD
     ESTOP_ACT["estop_locked = true\nstop_all_motors\nalarm = E-STOP ACTIVE\nstatus = STOPPED"]
     LOCKED["Alle weiteren Open/Close-Anfragen\nblockiert (PRE-STEP-Check)"]
     RESET{"Reset E-STOP\nButton gedrückt?"}
+    FREE{"E-STOP-Eingang\nnoch aktiv?\n(estop_input_active,\n250-ms-Abfrage)"}
+    REFUSED(["Reset abgelehnt\nalarm = E-STOP ACTIVE:\nrelease the E-STOP first"])
     CLEARED(["estop_locked = false\nstatus = STOPPED\nNeuer Open/Close möglich"])
 
     INPUT --> HIP
@@ -411,7 +413,9 @@ flowchart TD
     WB -->|nein| IGN
     ESTOP_ACT --> LOCKED
     LOCKED --> RESET
-    RESET --> CLEARED
+    RESET --> FREE
+    FREE -->|ja| REFUSED
+    FREE -->|nein| CLEARED
 ```
 
 > **NC-Verdrahtung:** Mit "Input N - Normally Closed" gilt der Eingang als betätigt, wenn die Schleife **öffnet**

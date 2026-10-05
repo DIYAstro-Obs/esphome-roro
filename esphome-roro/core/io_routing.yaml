@@ -19,6 +19,12 @@
 # Values are stored as int (index into options list)
 # Index 0 = "none", 1 = "phys_relay_0"/"phys_input_0", etc.
 globals:
+  # True while the mapped E-STOP input is active (NC-corrected). Updated by the 250 ms poll;
+  # the Reset E-STOP Lockout button only releases the lock while this is false.
+  - id: estop_input_active
+    type: bool
+    initial_value: "false"
+
   # Motor Control - Half 1
   - id: global_cfg_motor_open
     type: int
@@ -1321,6 +1327,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 10
     on_value:
       then:
         - lambda: 'id(global_cfg_unsafe_1_arm_delay) = x;'
@@ -1336,6 +1343,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 60
     on_value:
       then:
         - lambda: 'id(global_cfg_unsafe_1_cooldown) = x;'
@@ -1351,6 +1359,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 10
     on_value:
       then:
         - lambda: 'id(global_cfg_unsafe_2_arm_delay) = x;'
@@ -1366,6 +1375,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 60
     on_value:
       then:
         - lambda: 'id(global_cfg_unsafe_2_cooldown) = x;'
@@ -1381,6 +1391,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 10
     on_value:
       then:
         - lambda: 'id(global_cfg_unsafe_3_arm_delay) = x;'
@@ -1396,6 +1407,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 60
     on_value:
       then:
         - lambda: 'id(global_cfg_unsafe_3_cooldown) = x;'
@@ -1411,6 +1423,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 10
     on_value:
       then:
         - lambda: 'id(global_cfg_unsafe_4_arm_delay) = x;'
@@ -1426,6 +1439,7 @@ number:
     unit_of_measurement: "s"
     mode: box
     optimistic: true
+    initial_value: 60
     on_value:
       then:
         - lambda: 'id(global_cfg_unsafe_4_cooldown) = x;'
@@ -1534,6 +1548,7 @@ interval:
             bool mp_val = (mp_sel == "none") ? true : eval(mp_sel, i0,i1,i2,i3,i4,i5,i6,i7);
             id(mount_parked).publish_state(mp_val);
           }
+          id(estop_input_active) = eval(id(cfg_estop).current_option(), i0,i1,i2,i3,i4,i5,i6,i7);
           // Update combined limit globals so cover entity always has fresh values
           // Using result variables directly to avoid stale .state reads
           {
