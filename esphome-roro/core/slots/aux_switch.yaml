@@ -1,0 +1,38 @@
+# =========================================================
+# SLOT: auxiliary switch (light, heater, ...) on a relay
+# Included with: n (1..8), relay
+#
+# "Aux Switch N - Start ON" decides the state after every power cycle (the controller is the source of truth).
+# Stop and E-STOP leave auxiliary switches alone.
+# =========================================================
+switch:
+  - platform: template
+    id: aux_switch_${n}
+    name: "Auxiliary Switch ${n}"
+    icon: "mdi:lightning-bolt-outline"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - switch.turn_on: phys_relay_${relay}
+      - lambda: 'ESP_LOGI("roof", "Auxiliary Switch ${n} turned ON");'
+    turn_off_action:
+      - switch.turn_off: phys_relay_${relay}
+      - lambda: 'ESP_LOGI("roof", "Auxiliary Switch ${n} turned OFF");'
+
+  - platform: template
+    id: cfg_aux_switch_${n}_start_on
+    name: "Aux Switch ${n} - Start ON"
+    icon: "mdi:power-standby"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        - if:
+            condition:
+              switch.is_on: cfg_aux_switch_${n}_start_on
+            then:
+              - switch.turn_on: aux_switch_${n}

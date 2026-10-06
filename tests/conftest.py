@@ -28,9 +28,8 @@ def program_path(build: tuple) -> pathlib.Path:
 
 def compile_build(build: tuple) -> str:
     """Write and compile the simulation of one configuration; returns an error text or ''."""
-    roof_mode, drive, limit_logic = build
     directory = build_dir(build)
-    build_sim.build(directory, roof_mode, drive, limit_logic)
+    build_sim.build(directory, *build)
     result = subprocess.run(
         [sys.executable, "-m", "esphome", "compile", "sim.yaml"],
         cwd=directory,
@@ -44,18 +43,37 @@ def compile_build(build: tuple) -> str:
     return ""
 
 
+class Programs(dict):
+    """build -> compiled program. A build that is asked for and not compiled yet is compiled on the spot."""
+
+    def __missing__(self, build):
+        error = compile_build(build)
+        if error:
+            pytest.fail("compiling the simulation failed:\n" + error)
+        self[build] = str(program_path(build))
+        return self[build]
+
+
+# a run with at least this many tests compiles all builds up front, in parallel; a smaller run (-k ...)
+# compiles only the builds its tests ask for
+WARM_UP_TESTS = 40
+
+
 @pytest.fixture(scope="session")
-def sim_programs():
-    """Compile every simulation build the tests use (in parallel, cached) and return their programs."""
+def sim_programs(request):
+    """The compiled simulation programs of all builds the tests use (cached between runs)."""
     if not sys.platform.startswith("linux"):
         pytest.skip("the ESPHome host platform only builds on Linux (use WSL or CI)")
-    # every compile needs a gigabyte or two (g++ on a 600 KB main.cpp): a dozen at once exhausts a 16 GB VM
-    workers = max(1, min(len(BUILDS), int(os.environ.get("RORO_BUILD_JOBS", "4"))))
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        errors = [e for e in pool.map(compile_build, BUILDS) if e]
-    if errors:
-        pytest.fail("compiling the simulation failed:\n" + "\n".join(errors))
-    return {build: str(program_path(build)) for build in BUILDS}
+    programs = Programs()
+    if len(request.session.items) >= WARM_UP_TESTS:
+        # every compile needs a gigabyte or two (g++ on a 600 KB main.cpp): a dozen at once exhausts a 16 GB VM
+        workers = max(1, min(len(BUILDS), int(os.environ.get("RORO_BUILD_JOBS", "4"))))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            errors = [e for e in pool.map(compile_build, BUILDS) if e]
+        if errors:
+            pytest.fail("compiling the simulation failed:\n" + "\n".join(errors))
+        programs.update({build: str(program_path(build)) for build in BUILDS})
+    return programs
 
 
 @pytest_asyncio.fixture

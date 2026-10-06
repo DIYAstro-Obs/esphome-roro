@@ -1,0 +1,8 @@
+# =========================================================
+# SLOT: no siren wired (stand-in: the warning time still runs, nothing sounds)
+# =========================================================
+switch:
+  - platform: template
+    id: logical_siren
+    internal: true
+    optimistic: true

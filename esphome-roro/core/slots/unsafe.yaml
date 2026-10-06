@@ -1,0 +1,56 @@
+# =========================================================
+# SLOT: unsafe input (rain, wind, ...) on an input
+# Included with: n (1..4), pin
+#
+# "Unsafe Input N" is the ARMED state: the input has to stay active for the arming delay before it counts,
+# and it stays armed for the cooldown after the input went inactive. Both are operating values in
+# Home Assistant ("Unsafe N Arm Delay", "Unsafe N Cooldown").
+# =========================================================
+number:
+  - platform: template
+    id: cfg_unsafe_${n}_arm_delay
+    name: "Unsafe ${n} Arm Delay"
+    icon: "mdi:timer-outline"
+    entity_category: config
+    min_value: 0
+    max_value: 300
+    step: 1
+    unit_of_measurement: "s"
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 10
+
+  - platform: template
+    id: cfg_unsafe_${n}_cooldown
+    name: "Unsafe ${n} Cooldown"
+    icon: "mdi:timer-lock-outline"
+    entity_category: config
+    min_value: 0
+    max_value: 3600
+    step: 10
+    unit_of_measurement: "s"
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 60
+
+binary_sensor:
+  - platform: copy
+    source_id: phys_input_${pin}
+    id: unsafe_input_${n}
+    name: "Unsafe Input ${n}"
+    icon: "mdi:alert"
+    filters:
+      - lambda: 'return ${"!" if (pin | int) in nc_inputs else ""}x;'
+      - delayed_on: !lambda 'return roro_ms(id(cfg_unsafe_${n}_arm_delay).state);'
+      - delayed_off: !lambda 'return roro_ms(id(cfg_unsafe_${n}_cooldown).state);'
+
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        # The cooldown filter holds back the first "off" report; show "not armed" from the start
+        # instead of "unknown" (a signal that is active at boot still arms after its delay).
+        - lambda: |-
+            if (!id(unsafe_input_${n}).has_state()) id(unsafe_input_${n}).send_state_internal(false);

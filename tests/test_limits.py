@@ -4,31 +4,29 @@ switches and a jam of a single roof half.
 In the simulation the aux limit switches trigger before the end of the travel (open at 60 %, close at 40 %,
 see tests/sim/build_sim.py), so the position where the roof stops shows which switch ended the movement.
 """
-import dataclasses
 import time
 
 import pytest
 
-from profiles import Profile, apply_profile
+from profiles import DUAL_SYNC, SINGLE as SINGLE_ROOF, Profile, apply_profile, replace
 
 pytestmark = pytest.mark.slow
 
-SINGLE_ROOF = Profile("single", "single")
-DUAL_SYNC = Profile("dual_sync", "dual_sync")
-DRIVES = ["dual_relay", "dual_impulse", "single_impulse"]
+DRIVES = ["relay", "pair", "toggle"]
 
-# the polled limit switch lets the roof run on a little after the aux limit
+# the roof runs on a little after the aux limit switch
 AUX_OPEN = (0.55, 0.85)
 AUX_CLOSE = (0.15, 0.45)
 
 
-def all_relays_off(r) -> bool:
-    return not any(r.relay(n) for n in range(8))
-
-
 def with_logic(profile: Profile, logic: str) -> Profile:
     """The same installation with another limit logic (compiled in, so another build)."""
-    return dataclasses.replace(profile, id=f"{profile.id}-{logic}", limit_logic=logic)
+    return replace(profile, id=f"{profile.id}-{logic}", limit_logic=logic)
+
+
+def with_layout(profile: Profile, layout: str) -> Profile:
+    """The same installation with another wiring (compiled in, so another build)."""
+    return replace(profile, id=f"{profile.id}-{layout}", layout=layout)
 
 
 # --- limit logic: primary / aux / or / and -------------------------------------------------
@@ -38,8 +36,8 @@ def with_logic(profile: Profile, logic: str) -> Profile:
     [("primary", False), ("aux", True), ("or", True), ("and", False)],
 )
 async def test_limit_logic_decides_where_the_roof_stops(roro, profile, logic, ends_on_aux):
-    profile = with_logic(profile, logic)
-    await apply_profile(roro, profile, aux_limits=True)
+    profile = with_logic(profile, logic)  # primary and aux limit switches are wired
+    await apply_profile(roro, profile)
 
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
@@ -58,11 +56,11 @@ async def test_limit_logic_decides_where_the_roof_stops(roro, profile, logic, en
             assert AUX_CLOSE[0] <= roro.position(half) <= AUX_CLOSE[1], roro.position(half)
         else:
             assert roro.position(half) == pytest.approx(0.0, abs=0.02)
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
 
 async def test_or_logic_keeps_working_when_the_primary_switch_is_dead(roro):
-    await apply_profile(roro, with_logic(SINGLE_ROOF, "or"), aux_limits=True)
+    await apply_profile(roro, with_logic(SINGLE_ROOF, "or"))
     await roro.switch("Sim Primary Dead", True)
 
     roro.cover_open()
@@ -72,22 +70,23 @@ async def test_or_logic_keeps_working_when_the_primary_switch_is_dead(roro):
 
 
 async def test_a_dead_primary_switch_is_reported_with_primary_logic(roro):
-    await apply_profile(roro, SINGLE_ROOF, aux_limits=True)  # logic "primary" (default)
+    await apply_profile(roro, SINGLE_ROOF)  # logic "primary" (default), aux switches wired
     await roro.switch("Sim Primary Dead", True)
 
     roro.cover_open()
     await roro.wait_alarm("ERROR: Limit Not Reached!", timeout=15)
     await roro.settle(0.5)
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
     assert roro.status() == "INTERMEDIATE"  # the roof ran on, but no limit switch confirms a position
 
 
-@pytest.mark.parametrize("profile", [SINGLE_ROOF, DUAL_SYNC], ids=lambda p: p.id)
-@pytest.mark.parametrize("logic", ["aux", "or", "and"])
-async def test_an_unmapped_aux_switch_does_not_take_part(roro, profile, logic):
-    """With only the primary switches mapped they decide, whatever the logic says (and/aux used to end
+@pytest.mark.parametrize(
+    "roof, logic", [("single", "aux"), ("single", "and"), ("dual_sync", "or")], ids=lambda v: v
+)
+async def test_an_unwired_aux_switch_does_not_take_part(roro, roof, logic):
+    """With only the primary switches wired they decide, whatever the logic says (and/aux used to end
     every movement with 'Limit Not Reached')."""
-    profile = with_logic(profile, logic)
+    profile = Profile(f"{roof}-{logic}-sparse", roof, limit_logic=logic, layout="sparse")
     await apply_profile(roro, profile)
 
     roro.cover_open()
@@ -103,8 +102,8 @@ async def test_an_unmapped_aux_switch_does_not_take_part(roro, profile, logic):
         assert roro.position(half) == pytest.approx(0.0, abs=0.02)
 
 
-async def test_an_unmapped_primary_switch_leaves_the_aux_switch_in_charge(roro):
-    await apply_profile(roro, SINGLE_ROOF, limits=False, aux_limits=True)  # logic "primary" (default)
+async def test_an_unwired_primary_switch_leaves_the_aux_switch_in_charge(roro):
+    await apply_profile(roro, with_layout(SINGLE_ROOF, "auxonly"))  # logic "primary" (default)
 
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
@@ -120,7 +119,7 @@ async def test_an_unmapped_primary_switch_leaves_the_aux_switch_in_charge(roro):
 # --- NC wiring of the limit switches -----------------------------------------------------------
 @pytest.mark.parametrize("profile", [SINGLE_ROOF, DUAL_SYNC], ids=lambda p: p.id)
 async def test_nc_limit_switches(roro, profile):
-    await apply_profile(roro, profile, nc_limits=True)
+    await apply_profile(roro, with_layout(profile, "nclimits"))  # nc_inputs: [0, 1, ...]
 
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
@@ -136,12 +135,11 @@ async def test_nc_limit_switches(roro, profile):
 
 
 async def test_nc_limit_switches_after_a_reboot(roro):
-    await apply_profile(roro, SINGLE_ROOF, nc_limits=True)
+    await apply_profile(roro, with_layout(SINGLE_ROOF, "nclimits"))
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
 
     await roro.restart(RORO_SIM_POS=1.0)
-    await roro.switch("Sim Limits NC", True)  # the simulated wiring does not survive the restart
 
     await roro.wait_status("OPEN", timeout=5)
 
@@ -149,8 +147,8 @@ async def test_nc_limit_switches_after_a_reboot(roro):
 # --- operation without limit switches ---------------------------------------------------------
 @pytest.mark.parametrize("drive", DRIVES)
 async def test_without_limit_switches_the_travel_time_ends_the_movement(roro, drive):
-    profile = Profile(f"single-{drive}", "single", drive)
-    await apply_profile(roro, profile, limits=False)
+    profile = Profile(f"single-{drive}-nolimits", "single", drive, layout="nolimits")
+    await apply_profile(roro, profile)
 
     t0 = time.monotonic()
     roro.cover_open()
@@ -158,7 +156,7 @@ async def test_without_limit_switches_the_travel_time_ends_the_movement(roro, dr
     assert time.monotonic() - t0 >= 4.5  # the travel time (5 s) has to run out
     await roro.settle(0.3)
     assert roro.position(1) == pytest.approx(1.0, abs=0.02)
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
     t0 = time.monotonic()
     roro.cover_close()
@@ -166,11 +164,11 @@ async def test_without_limit_switches_the_travel_time_ends_the_movement(roro, dr
     assert time.monotonic() - t0 >= 4.5
     await roro.settle(0.3)
     assert roro.position(1) == pytest.approx(0.0, abs=0.02)
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
 
 async def test_without_limit_switches_the_status_is_unknown_after_a_reboot(roro):
-    await apply_profile(roro, SINGLE_ROOF, limits=False)
+    await apply_profile(roro, with_layout(SINGLE_ROOF, "nolimits"))
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
 
@@ -186,7 +184,7 @@ async def test_without_limit_switches_the_status_is_unknown_after_a_reboot(roro)
 
 async def test_without_limit_switches_rain_after_a_reboot_closes_the_roof(roro):
     """Default policy treat_as_open: an unknown roof is closed when an unsafe input is armed."""
-    await apply_profile(roro, SINGLE_ROOF, limits=False, unsafe_action="auto_close")
+    await apply_profile(roro, with_layout(SINGLE_ROOF, "nolimits"), unsafe_action="auto_close")
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
 
@@ -208,7 +206,7 @@ async def test_a_jammed_half_is_reported_and_the_roof_recovers(roro, jammed):
     roro.cover_open()
     await roro.wait_alarm("ERROR: Limit Not Reached!", timeout=15)
     await roro.settle(0.5)
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
     assert roro.position(other) == pytest.approx(1.0, abs=0.02)  # the free half got to its end
     assert roro.position(jammed) == pytest.approx(0.0, abs=0.02)
     assert roro.status() == "INTERMEDIATE"  # not both halves on a limit switch
@@ -222,7 +220,7 @@ async def test_a_jammed_half_is_reported_and_the_roof_recovers(roro, jammed):
 
 
 async def test_a_jammed_half_of_an_impulse_drive_is_reported(roro):
-    profile = Profile("dual_sync-dual_impulse", "dual_sync", "dual_impulse")
+    profile = Profile("dual_sync-pair", "dual_sync", "pair")
     await apply_profile(roro, profile)
     await roro.switch("Sim Stuck H2", True)
 
@@ -232,4 +230,4 @@ async def test_a_jammed_half_of_an_impulse_drive_is_reported(roro):
     assert roro.position(1) == pytest.approx(1.0, abs=0.02)
     assert roro.position(2) == pytest.approx(0.0, abs=0.02)
     assert roro.status() == "INTERMEDIATE"
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()

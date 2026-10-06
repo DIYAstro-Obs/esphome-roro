@@ -1,0 +1,8 @@
+# =========================================================
+# SLOT: unsafe input that is not wired (stand-in: never armed, no entities in Home Assistant)
+# Included with: n
+# =========================================================
+binary_sensor:
+  - platform: template
+    id: unsafe_input_${n}
+    internal: true

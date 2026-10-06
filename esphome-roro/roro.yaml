@@ -1,0 +1,123 @@
+# =========================================================
+# RORO CORE: everything that does not depend on the board
+#
+# Included by the entry file (ha-roro-controller.yaml) and by the simulation of the tests. What is wired
+# is decided by roro-config.yaml: a relay / input that is `none` gets a stand-in without entity (core/slots/*_off.yaml),
+# the logic never asks whether something is wired. The board provides phys_input_N / phys_relay_N.
+# (paths in a package file are relative to this file)
+# =========================================================
+# (ESPHome reports the failing package that comes LAST in a list first: the checks are at the end, so a wrong value
+# in roro-config.yaml is named by a check and not by a follow-up error such as a missing file.)
+packages:
+  # Device name, compile-time constants, boot actions
+  boot: !include core/boot.yaml
+
+  # Operating values (timings, policies, safety switches)
+  config_common: !include core/config_common.yaml
+
+  # --- relay outputs -----------------------------------------------------------------------
+  motor_open_h1: !include
+    file: core/slots/motor${'_off' if relay_open_h1 == 'none' else ''}.yaml
+    vars: {id: logical_motor_open, other: logical_motor_close, name: "Motor Open (Half 1)", icon: "mdi:arrow-up-bold", relay: "${relay_open_h1}"}
+  motor_close_h1: !include
+    file: core/slots/motor${'_off' if relay_close_h1 == 'none' else ''}.yaml
+    vars: {id: logical_motor_close, other: logical_motor_open, name: "Motor Close (Half 1)", icon: "mdi:arrow-down-bold", relay: "${relay_close_h1}"}
+  motor_open_h2: !include
+    file: core/slots/motor${'_off' if relay_open_h2 == 'none' else ''}.yaml
+    vars: {id: logical_motor_open_2, other: logical_motor_close_2, name: "Motor Open (Half 2)", icon: "mdi:arrow-up-bold-box-outline", relay: "${relay_open_h2}"}
+  motor_close_h2: !include
+    file: core/slots/motor${'_off' if relay_close_h2 == 'none' else ''}.yaml
+    vars: {id: logical_motor_close_2, other: logical_motor_open_2, name: "Motor Close (Half 2)", icon: "mdi:arrow-down-bold-box-outline", relay: "${relay_close_h2}"}
+  power_h1: !include
+    file: core/slots/${'power' if relay_power_h1 != 'none' else 'motor_off'}.yaml
+    vars: {id: logical_power_h1, half: H1, relay: "${relay_power_h1}"}
+  power_h2: !include
+    file: core/slots/${'power' if relay_power_h2 != 'none' else 'motor_off'}.yaml
+    vars: {id: logical_power_h2, half: H2, relay: "${relay_power_h2}"}
+  siren: !include
+    file: core/slots/siren${'_off' if relay_siren == 'none' else ''}.yaml
+    vars: {relay: "${relay_siren}"}
+  aux_1: !include
+    file: core/slots/${'aux_switch' if relay_aux_1 != 'none' else 'none'}.yaml
+    vars: {n: 1, relay: "${relay_aux_1}"}
+  aux_2: !include
+    file: core/slots/${'aux_switch' if relay_aux_2 != 'none' else 'none'}.yaml
+    vars: {n: 2, relay: "${relay_aux_2}"}
+  aux_3: !include
+    file: core/slots/${'aux_switch' if relay_aux_3 != 'none' else 'none'}.yaml
+    vars: {n: 3, relay: "${relay_aux_3}"}
+  aux_4: !include
+    file: core/slots/${'aux_switch' if relay_aux_4 != 'none' else 'none'}.yaml
+    vars: {n: 4, relay: "${relay_aux_4}"}
+  aux_5: !include
+    file: core/slots/${'aux_switch' if relay_aux_5 != 'none' else 'none'}.yaml
+    vars: {n: 5, relay: "${relay_aux_5}"}
+  aux_6: !include
+    file: core/slots/${'aux_switch' if relay_aux_6 != 'none' else 'none'}.yaml
+    vars: {n: 6, relay: "${relay_aux_6}"}
+  aux_7: !include
+    file: core/slots/${'aux_switch' if relay_aux_7 != 'none' else 'none'}.yaml
+    vars: {n: 7, relay: "${relay_aux_7}"}
+  aux_8: !include
+    file: core/slots/${'aux_switch' if relay_aux_8 != 'none' else 'none'}.yaml
+    vars: {n: 8, relay: "${relay_aux_8}"}
+
+  # --- inputs ------------------------------------------------------------------------------
+  limit_open_h1: !include
+    file: core/slots/limit${'_off' if input_limit_open_h1 == 'none' else ''}.yaml
+    vars: {id: logical_limit_open, name: "Limit Open (Half 1)", pin: "${input_limit_open_h1}"}
+  limit_open_aux_h1: !include
+    file: core/slots/limit${'_off' if input_limit_open_aux_h1 == 'none' else ''}.yaml
+    vars: {id: logical_limit_open_aux, name: "Limit Open Aux (Half 1)", pin: "${input_limit_open_aux_h1}"}
+  limit_close_h1: !include
+    file: core/slots/limit${'_off' if input_limit_close_h1 == 'none' else ''}.yaml
+    vars: {id: logical_limit_close, name: "Limit Close (Half 1)", pin: "${input_limit_close_h1}"}
+  limit_close_aux_h1: !include
+    file: core/slots/limit${'_off' if input_limit_close_aux_h1 == 'none' else ''}.yaml
+    vars: {id: logical_limit_close_aux, name: "Limit Close Aux (Half 1)", pin: "${input_limit_close_aux_h1}"}
+  limit_open_h2: !include
+    file: core/slots/limit${'_off' if input_limit_open_h2 == 'none' else ''}.yaml
+    vars: {id: logical_limit_open_2, name: "Limit Open (Half 2)", pin: "${input_limit_open_h2}"}
+  limit_open_aux_h2: !include
+    file: core/slots/limit${'_off' if input_limit_open_aux_h2 == 'none' else ''}.yaml
+    vars: {id: logical_limit_open_aux_2, name: "Limit Open Aux (Half 2)", pin: "${input_limit_open_aux_h2}"}
+  limit_close_h2: !include
+    file: core/slots/limit${'_off' if input_limit_close_h2 == 'none' else ''}.yaml
+    vars: {id: logical_limit_close_2, name: "Limit Close (Half 2)", pin: "${input_limit_close_h2}"}
+  limit_close_aux_h2: !include
+    file: core/slots/limit${'_off' if input_limit_close_aux_h2 == 'none' else ''}.yaml
+    vars: {id: logical_limit_close_aux_2, name: "Limit Close Aux (Half 2)", pin: "${input_limit_close_aux_h2}"}
+  estop: !include
+    file: core/slots/estop${'_off' if input_estop == 'none' else ''}.yaml
+    vars: {pin: "${input_estop}"}
+  wall_open: !include
+    file: core/slots/${'wall_open' if input_wall_open != 'none' else 'none'}.yaml
+    vars: {pin: "${input_wall_open}"}
+  wall_close: !include
+    file: core/slots/${'wall_close' if input_wall_close != 'none' else 'none'}.yaml
+    vars: {pin: "${input_wall_close}"}
+  mount_parked: !include
+    file: core/slots/mount_parked${'_off' if input_mount_parked == 'none' else ''}.yaml
+    vars: {pin: "${input_mount_parked}"}
+  unsafe_1: !include
+    file: core/slots/unsafe${'_off' if input_unsafe_1 == 'none' else ''}.yaml
+    vars: {n: 1, pin: "${input_unsafe_1}"}
+  unsafe_2: !include
+    file: core/slots/unsafe${'_off' if input_unsafe_2 == 'none' else ''}.yaml
+    vars: {n: 2, pin: "${input_unsafe_2}"}
+  unsafe_3: !include
+    file: core/slots/unsafe${'_off' if input_unsafe_3 == 'none' else ''}.yaml
+    vars: {n: 3, pin: "${input_unsafe_3}"}
+  unsafe_4: !include
+    file: core/slots/unsafe${'_off' if input_unsafe_4 == 'none' else ''}.yaml
+    vars: {n: 4, pin: "${input_unsafe_4}"}
+
+  # --- drive module: motor relays or impulse (drive: in roro-config.yaml) ---------------------
+  # (an unknown drive falls back to relay here; the check below names the wrong value)
+  drive: !include core/drive_${drive if drive in ['relay', 'impulse'] else 'relay'}.yaml
+
+  # --- logic: sequences, cover entity, state ---------------------------------------------------
+  logic: !include core/logic_observatory.yaml
+
+  # --- checks: wrong values in roro-config.yaml stop here with a message that names the problem ---
+  checks: !include config/checks.yaml

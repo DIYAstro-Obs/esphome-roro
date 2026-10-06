@@ -1,0 +1,13 @@
+# =========================================================
+# SLOT: "mount parked" input
+# Included with: pin
+# Only used when "Require Mount Parked" is on: the roof does not close over a mount that is not parked.
+# =========================================================
+binary_sensor:
+  - platform: copy
+    source_id: phys_input_${pin}
+    id: mount_parked
+    name: "Mount Parked"
+    icon: "mdi:telescope"
+    filters:
+      - lambda: 'return ${"!" if (pin | int) in nc_inputs else ""}x;'

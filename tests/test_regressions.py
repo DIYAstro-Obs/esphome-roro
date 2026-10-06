@@ -7,12 +7,9 @@ BUG-3  The NC setting of an input was ignored for the E-STOP and the wall button
 """
 import pytest
 
-from profiles import Profile, apply_profile
+from profiles import DUAL_SYNC, NCCTL, NOLIMITS, SINGLE, apply_profile
 
 pytestmark = pytest.mark.slow
-
-SINGLE = Profile("single", "single")
-DUAL_SYNC = Profile("dual_sync", "dual_sync")
 
 
 # --- supporting check: the reboot tests below rely on it -----------------------------------
@@ -22,8 +19,6 @@ async def test_configuration_survives_a_reboot(roro):
 
     await roro.restart()
 
-    assert roro.value("select", "Limit Open (Half 1)") == "phys_input_0"
-    assert roro.value("select", "Motor Close (Half 1)") == "phys_relay_1"
     assert roro.value("select", "Unsafe Condition Action") == "auto_close"
     assert roro.value("number", "Warning Delay") == pytest.approx(4.0)
 
@@ -98,9 +93,7 @@ async def test_aborted_open_keeps_previous_status(roro):
 
 async def test_aborted_close_without_limit_switches_keeps_previous_status(roro):
     """Without limit switches the status cannot follow the hardware, so restoring it is essential."""
-    await apply_profile(roro, SINGLE, mark_closed=False)
-    await roro.select("Limit Open (Half 1)", "none")
-    await roro.select("Limit Close (Half 1)", "none")
+    await apply_profile(roro, NOLIMITS, mark_closed=False)
     await roro.switch("Require Mount Parked", True)
     await roro.press("Override: Mark Roof as OPEN")
     await roro.wait_status("OPEN", timeout=3)
@@ -172,10 +165,8 @@ async def test_status_follows_the_limit_switch_after_a_stop(roro):
 
 # --- BUG-3: NC polarity applies to the E-STOP and the wall buttons -------------------------
 async def test_nc_estop_triggers_when_the_contact_opens(roro):
-    await apply_profile(roro, SINGLE)
-    await roro.switch("Input 4 - Normally Closed", True)
+    await apply_profile(roro, NCCTL)  # a healthy NC loop rests with the input active (contact closed)
 
-    await roro.sim_input(4, True)  # healthy NC loop: contact closed, input active
     await roro.settle(0.6)
     assert roro.alarm() != "E-STOP ACTIVE"
 
@@ -184,9 +175,7 @@ async def test_nc_estop_triggers_when_the_contact_opens(roro):
 
 
 async def test_nc_estop_does_not_trigger_when_the_loop_closes_again(roro):
-    await apply_profile(roro, SINGLE)
-    await roro.switch("Input 4 - Normally Closed", True)
-    await roro.sim_input(4, True)
+    await apply_profile(roro, NCCTL)
     await roro.sim_input(4, False)
     await roro.wait_alarm("E-STOP ACTIVE", timeout=3)
 
@@ -200,12 +189,10 @@ async def test_nc_estop_does_not_trigger_when_the_loop_closes_again(roro):
 
 
 async def test_nc_wall_button_acts_when_its_contact_opens(roro):
-    await apply_profile(roro, SINGLE)
-    await roro.switch("Input 7 - Normally Closed", True)
+    await apply_profile(roro, NCCTL)  # NC contact closed (input active): idle
 
-    await roro.sim_input(7, True)  # NC contact closed: idle
     await roro.settle(0.6)
-    assert all(not roro.relay(n) for n in range(8))
+    assert roro.all_relays_off()
     assert roro.status() == "CLOSED"
 
     await roro.sim_input(7, False)  # contact opens: wall button "pressed"

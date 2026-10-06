@@ -7,11 +7,12 @@ Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
 
 - Single and dual-half roof support (sync, stagger)
 - Motor modes: dual relay (H-bridge) or impulse (garage door style)
+- One configuration file for the wiring: which relay and input is used for what, compiled into the firmware
 - Configurable limit switches per half (primary, aux, or/and logic)
-- Configurable NC/NO input polarity per physical input
+- NC/NO input polarity per input
 - 4 unsafe inputs with arming delay and cooldown (rain, wind, power failure, etc.)
 - Auto-close watchdog when unsafe condition detected
-- Configurable E-STOP (latching, with reset button) and wall buttons
+- E-STOP (latching, with reset button) and wall buttons
 - Roof status follows the limit switches, also after a reboot
 - Manual motor override in Home Assistant with direction interlock
 - Mount parked check before closing
@@ -25,13 +26,15 @@ Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
 ```
 ha-roro-controller.yaml         # Entry point: ESP32, API, web interface, OTA, package list
 esphome-roro/
+  roro.yaml                     # The roof controller itself (board independent): includes everything below
   config/
-    roro-config.yaml            # THE file to edit: device, board, network, roof mode, drive, limit logic
+    roro-config.yaml            # THE file to edit: device, board, network, roof mode, drive, limit logic, wiring
+    examples/                   # Ready-made roro-config.yaml files (two halves with relays, single toggle drive, minimum)
     checks.yaml, checks/        # Wrong values in roro-config.yaml stop with a message that names the problem
   core/
     boot.yaml                   # Device name, compile-time constants (build flags), boot actions
-    config_common.yaml          # Hardware-independent settings (timings, policies, safety switches)
-    io_routing.yaml             # Virtual interface, input routing, unsafe input logic
+    config_common.yaml          # Operating values (timings, policies, safety switches)
+    slots/                      # One file per wired relay / input (motor, limit switch, E-STOP, unsafe input, ...)
     logic_observatory.yaml      # Roof control sequences, watchdog and cover entity
     drive_relay.yaml            # Drive module: motor relays (drive: relay)
     drive_impulse.yaml          # Drive module: impulse / garage door drive (drive: impulse)
@@ -41,7 +44,7 @@ esphome-roro/
     wifi.yaml                       # WiFi (alternative)
   hardware/
     hw_kincony_kc868_a8.yaml        # KinCony KC868-A8 board configuration
-    hw_kincony_kc868_a8_pins.yaml   # Physical I/O definitions
+    hw_kincony_kc868_a8_pins.yaml   # Physical I/O: phys_input_0..7, phys_relay_0..7 (all a board has to provide)
   features/
     ina219_real.yaml            # INA219 current sensor (optional)
     system_monitor.yaml         # ESP32 diagnostics (heap, uptime, reset reason)
@@ -85,10 +88,10 @@ flowchart TD
         O2 -->|ja| O_ERR2["Alarm → ERROR: No Limit + No Travel Time!\nStatus → wie vor dem Pre-Check"]:::error
         O2 -->|nein| O3
 
-        O3["STEP 3: Warning Siren\nStatus → Warning...\n─────────────────\ncfg_enable_siren=off → kein Ton\ncfg_siren=none → kein Relay\nwarning_delay=0 → sofort"]
+        O3["STEP 3: Warning Siren\nStatus → Warning...\n─────────────────\ncfg_enable_siren=off → kein Ton\nrelay_siren=none → kein Relay\nwarning_delay=0 → sofort"]
         O3 --> O4
 
-        O4["STEP 4: roof_moving = true\nLimits evaluieren"]
+        O4["STEP 4: roof_moving = true"]
         O4 --> O5
 
         O5["STEP 5: Motoren starten\nStatus → Opening...\n─────────────────\ndual_relay: Relay ON\nimpulse: Power→Delay→Puls\nstagger_delay: Verzögerung H2\nsingle: nur H1"]
@@ -120,7 +123,7 @@ flowchart TD
         C3["STEP 3: Warning Siren\nStatus → Warning...\n(identisch zu OPEN)"]
         C3 --> C4
 
-        C4["STEP 4: roof_moving = true\nLimits evaluieren"]
+        C4["STEP 4: roof_moving = true"]
         C4 --> C5
 
         C5["STEP 5: Motoren starten\nStatus → Closing...\n(identisch zu OPEN, Close-Richtung)"]
@@ -166,7 +169,7 @@ The device reports the roof through the cover `Observatory Roof` and two text se
 
 - **With limit switches the status follows the hardware**, also after a reboot, after a stop at the end of the travel, after an aborted sequence or when the roof was moved by hand. The buttons `Override: Mark Roof as OPEN/CLOSED` therefore only matter without limit switches (see "Operating without Limit Switches").
 - **An aborted sequence gives the previous status back.** The reason is in `Alarm Status`: `ERROR: Unsafe Condition!`, `ERROR: Mount Not Parked!`, `ERROR: No Limit + No Travel Time!`, `E-STOP ACTIVE`; a limit that is not reached in time gives `ERROR: Limit Not Reached!`. `Auto-Close: Unsafe!` marks an automatic close (the watchdog does not interfere with a running sequence, including its pre-check and warning phase; a close it starts shows the normal sequence statuses), `WARNING: Roof drifted from ... limit!` a roof that left a limit switch while idle.
-- **E-STOP** (`cfg_estop`): stops all motors, locks the roof and shows `E-STOP ACTIVE`. While locked, open and close requests are refused until `Reset E-STOP Lockout` is pressed. The reset only works once the E-STOP input is inactive again (button released, NC loop closed); otherwise it is refused and `Alarm Status` shows `E-STOP ACTIVE: release the E-STOP first`. The lock is not stored: after a reboot it is cleared, but an E-STOP input that is still active at boot triggers again. The input follows its NC/NO setting (see "Input Polarity"), so a wire break in an NC loop triggers the E-STOP.
+- **E-STOP** (`input_estop`): stops all motors, locks the roof and shows `E-STOP ACTIVE`. While locked, open and close requests are refused until `Reset E-STOP Lockout` is pressed. The reset only works once the E-STOP input is inactive again (button released, NC loop closed); otherwise it is refused and `Alarm Status` shows `E-STOP ACTIVE: release the E-STOP first`. The lock is not stored: after a reboot it is cleared, but an E-STOP input that is still active at boot triggers again. The input follows its polarity (`nc_inputs`, see "Input Polarity"), so a wire break in an NC loop triggers the E-STOP.
 
 ### Manual override
 
@@ -176,10 +179,12 @@ The switches `Motor Open (Half 1)`, `Motor Close (Half 1)` and, for a dual roof,
 
 There are two kinds of settings:
 
-* **`esphome-roro/config/roro-config.yaml`** holds what is fixed for an installation: device name, board, network, roof mode, drive and the limit switch logic. They are compiled into the firmware, so changing one means flashing the device again (ESPHome dashboard: Install). A wrong value stops `esphome config` / Install with an error that names the problem (`CONFIG_ERROR_...`).
-* **Home Assistant**, under the device's **Configuration** section: everything else (which relay and input is used for what, timings, unsafe action and so on). All values are stored in flash and survive power cycles.
+* **`esphome-roro/config/roro-config.yaml`** holds what is fixed for an installation: device name, board, network, roof mode, drive, the limit switch logic and **the wiring** (which relay and input is used for what, which inputs are wired normally closed). They are compiled into the firmware, so changing one means flashing the device again (ESPHome dashboard: Install). A wrong value stops `esphome config` / Install with an error that names the problem (`CONFIG_ERROR_...`, see "Checks").
+* **Home Assistant**, under the device's **Configuration** section: the operating values (travel times, delays, impulse duration, unsafe action, siren on/off, ...). All values are stored in flash and survive power cycles.
 
 ### `roro-config.yaml`
+
+The file is one flat list of keys; every key has to be present (the shipped file has all of them, with comments).
 
 | Key | Values | Description |
 |-----|--------|-------------|
@@ -192,6 +197,9 @@ There are two kinds of settings:
 | `roof_mode` | `single` `dual_sync` `dual_stagger` | See below |
 | `drive` | `relay` `impulse` | See below |
 | `limit_logic_open`, `limit_logic_close` | `primary` `aux` `or` `and` | See "Limit Switch Logic" |
+| `relay_*`, `input_*`, `nc_inputs` | number, `none`, list | The wiring, see "Wiring" |
+
+**Examples** for the KC868-A8 are in `esphome-roro/config/examples/`: `kc868-a8_two-halves-relay.yaml` (two halves, H-bridge relays, shared power relay, siren, aux switches, NC E-STOP), `kc868-a8_single-impulse-toggle.yaml` (one half, garage-door style toggle drive with aux limit switches) and `kc868-a8_minimal.yaml`. Copy one over `roro-config.yaml` and adjust it. `.\scripts\check.ps1` compiles every example.
 
 ---
 
@@ -214,7 +222,7 @@ There are two kinds of settings:
 
 (Earlier versions had `single_impulse` and `dual_impulse`. The firmware never told them apart; the relay assignment decides.)
 
-**Impulse drives.** What makes a drive a toggle drive is the mapping: assign the same relay to `Motor Open` and `Motor Close` (for each half). A movement is started like this: power relay on (if assigned), wait `cfg_power_relay_delay`, relay pulse of `cfg_impulse_duration`, power relay off. The drive is expected to run on by itself; the controller then waits for the limit switch or the travel time. With two halves the second pulse follows the first one (`dual_sync`) or after the stagger delay (`dual_stagger`).
+**Impulse drives.** What makes a drive a toggle drive is the wiring: use the same relay for `relay_open_hN` and `relay_close_hN` (for each half). A movement is started like this: power relay on (if wired), wait `cfg_power_relay_delay`, relay pulse of `cfg_impulse_duration`, power relay off. The drive is expected to run on by itself; the controller then waits for the limit switch or the travel time. With two halves the second pulse follows the first one (`dual_sync`) or after the stagger delay (`dual_stagger`).
 
 **Stopping an impulse drive.** Switching a relay off does not stop a drive that runs on after its pulse, so `Stop` and the E-STOP send a **stop pulse** on the relay of the running direction (with power relay and delay as at the start). The same stop pulse is sent first when you request the opposite direction while the roof moves, so a toggle drive reverses with two pulses (stop, then start) and a pair drive does not keep running during the warning time. No pulse is sent when the half already stands on its limit switch, when it was not started yet (stagger delay) or after a travel-time timeout (`Limit Not Reached`): a toggle drive would start again on a pulse, and the real drive state is unknown after a timeout.
 
@@ -223,37 +231,33 @@ There are two kinds of settings:
 
 ---
 
-### Input Mapping
+### Wiring
 
-All physical inputs (0–7) can be freely assigned to logical functions. Multiple functions can share the same input.
+Every relay output and every input of the board (KC868-A8: 0–7) gets its function in `roro-config.yaml`; `none` means "not wired". **A function that is not wired does not exist**: it has no entity in Home Assistant and the logic ignores it (an unwired limit switch does not take part, an unwired mount input counts as parked, an unwired E-STOP never triggers). A relay or input can be used for one function only; the exceptions are a toggle drive (open and close on one relay) and one power relay shared by both halves.
 
-| Setting | Description |
-|---------|-------------|
-| `cfg_motor_open / close` | Which relay drives motor H1 open/close |
-| `cfg_motor_open_2 / close_2` | Which relay drives motor H2 open/close |
-| `cfg_power_relay_h1 / h2` | Power relay for impulse mode (energises motor before pulse) |
-| `cfg_limit_open / close` | Primary limit switch for H1 open/close position |
-| `cfg_limit_open_aux / close_aux` | Auxiliary limit switch for H1 (combined with primary via limit logic) |
-| `cfg_limit_open_2 / close_2` | Primary limit switch for H2 |
-| `cfg_limit_open_aux_2 / close_aux_2` | Auxiliary limit switch for H2 |
-| `cfg_estop` | E-STOP input — immediately stops all motion |
-| `cfg_wall_open / close` | Physical wall button to trigger open/close sequence |
-| `cfg_mount_parked` | Input signal indicating telescope mount is in safe parked position |
-| `cfg_siren` | Relay output for warning horn/siren |
-| `cfg_unsafe_1..4` | Unsafe condition inputs (rain, wind, power failure, etc.) |
-| `cfg_aux_switch_1..8` | Freely assignable relay outputs (e.g. lights, dew heaters) |
+| Key | Description |
+|-----|-------------|
+| `relay_open_h1`, `relay_close_h1` | Motor relays of half 1 (required). The same relay for both: toggle drive (`drive: impulse` only) |
+| `relay_open_h2`, `relay_close_h2` | Motor relays of half 2 (required with `dual_sync` / `dual_stagger`, `none` with `single`) |
+| `relay_power_h1`, `relay_power_h2` | Power relay of the drive (switched on before, off after a movement) |
+| `relay_siren` | Relay for the warning horn / siren |
+| `relay_aux_1` … `relay_aux_8` | Auxiliary switches (lights, dew heaters, ...): entity `Auxiliary Switch N` |
+| `input_limit_open_h1`, `input_limit_close_h1` | Primary limit switches of half 1 |
+| `input_limit_open_aux_h1`, `input_limit_close_aux_h1` | Auxiliary limit switches of half 1 (combined with the primary switch by the limit logic) |
+| `input_limit_*_h2`, `input_limit_*_aux_h2` | The same for half 2 |
+| `input_estop` | E-STOP input — immediately stops all motion |
+| `input_wall_open`, `input_wall_close` | Wall buttons to start the open / close sequence |
+| `input_mount_parked` | Signal that the telescope mount is in its park position |
+| `input_unsafe_1` … `input_unsafe_4` | Unsafe condition inputs (rain, wind, power failure, ...) |
+| `nc_inputs` | List of inputs wired normally closed, e.g. `[4, 6]` (see below) |
 
-All inputs default to `none` (not connected / ignored).
+### Input Polarity (`nc_inputs`)
 
----
+An input is active when its signal is on (**NO**, normally open: the contact closes). List the input numbers of contacts wired **NC** (normally closed: the contact opens when the signal is active) in `nc_inputs`; the firmware inverts them. This applies to every function of that input: limit switches, unsafe inputs, mount parked, E-STOP and wall buttons. An NC E-STOP or wall button acts when its loop **opens** (button pressed or wire broken), not while the loop is closed. Only inputs that are wired for a function may be listed.
 
-### Input Polarity (`cfg_input_0..7_nc`)
+### Checks
 
-Each physical input can be configured as:
-- **NO** (Normally Open, default) — input is active when closed/high
-- **NC** (Normally Closed) — input is active when open/low (inverted)
-
-The setting applies to every function assigned to the input: limit switches, unsafe inputs, mount parked, E-STOP and wall buttons. An NC E-STOP or wall button acts when its loop **opens** (button pressed or wire broken), not while the loop is closed.
+A wrong `roro-config.yaml` stops `esphome config`, compile and Install with `Error including file '.../CONFIG_ERROR_<problem>.yaml'`; the file name says what is wrong, for example `a_relay_is_used_for_two_functions`, `an_input_number_does_not_exist_on_this_board`, `a_dual_roof_needs_relay_open_h2_and_relay_close_h2`, `open_and_close_on_the_same_relay_needs_drive_impulse` or `nc_inputs_lists_an_input_that_is_not_wired` (`esphome-roro/config/checks.yaml` has them all).
 
 ---
 
@@ -270,7 +274,7 @@ Applies separately for open and close direction.
 
 If no limit switch is configured: travel time expiry counts as success. The logic is set once for open and once for close and applies to both halves; in the dual modes both halves have to reach their limit.
 
-A switch that is not mapped does not take part: with only the primary switch assigned it decides whatever the logic says (so `aux`, `or` and `and` behave like `primary`), and with only the aux switch assigned the aux switch decides. `or` also keeps working when one of two assigned switches fails (the roof then stops at the other one).
+A switch that is not wired does not take part: with only the primary switch wired it decides whatever the logic says (so `aux`, `or` and `and` behave like `primary`), and with only the aux switch wired the aux switch decides. `or` also keeps working when one of two wired switches fails (the roof then stops at the other one).
 
 > [!WARNING]
 > **Operating without Limit Switches**
@@ -293,7 +297,7 @@ Defaults apply to a freshly flashed device; every value you change is stored and
 | `cfg_warning_delay` | 0–30 s | 5 s | Warning time before every movement (status `Warning...`). The siren sounds during it if `cfg_enable_siren` is on; the time runs also without siren. 0 = no delay. |
 | `cfg_impulse_duration_h1` | 100–2000 ms | 500 ms | Length of relay pulse for impulse mode H1. |
 | `cfg_impulse_duration_h2` | 100–2000 ms | 500 ms | Length of relay pulse for impulse mode H2. |
-| `cfg_power_relay_delay` | 0–10 s | 1 s | Delay after power relay ON (before motor start) and after motor OFF (before power relay OFF). Only used for a half that has a power relay assigned (`cfg_power_relay_h1 / h2`); without one the motor starts at once. |
+| `cfg_power_relay_delay` | 0–10 s | 1 s | Delay after power relay ON (before motor start) and after motor OFF (before power relay OFF). Only used for a half that has a power relay wired (`relay_power_h1 / h2`); without one the motor starts at once. |
 
 Timeout for a movement = `max(travel_time_h1, stagger_delay + travel_time_h2)`.
 
@@ -301,13 +305,12 @@ Timeout for a movement = `max(travel_time_h1, stagger_delay + travel_time_h2)`.
 
 ### Unsafe Inputs
 
-Up to 4 unsafe condition inputs (e.g. rain, wind, power failure). Each has:
+Up to 4 unsafe condition inputs (e.g. rain, wind, power failure), wired with `input_unsafe_1 … 4`. The sensor `Unsafe Input N` shows the **armed** state. A wired input has:
 
 | Setting | Description |
 |---------|-------------|
-| `cfg_unsafe_N` | Which physical input (0–7) to use, or `none` |
-| `cfg_unsafe_N_arm_delay` | Input must be active continuously for this many seconds before it is considered armed (0–300 s, default 10 s) |
-| `cfg_unsafe_N_cooldown` | After the input goes inactive, it stays armed for this many seconds before clearing (0–3600 s, default 60 s) |
+| `Unsafe N Arm Delay` (`cfg_unsafe_N_arm_delay`) | Input must be active continuously for this many seconds before it is considered armed (0–300 s, default 10 s) |
+| `Unsafe N Cooldown` (`cfg_unsafe_N_cooldown`) | After the input goes inactive, it stays armed for this many seconds before clearing (0–3600 s, default 60 s) |
 
 The global action `cfg_unsafe_action` defines what happens when any armed unsafe input is active:
 
@@ -335,17 +338,21 @@ Determines how the Watchdog should behave if an unsafe condition is met while th
 
 | Setting | Description |
 |---------|-------------|
-| `cfg_enable_siren` | Activate warning siren before each movement. Requires `cfg_siren` to be mapped to a relay. |
-| `cfg_require_parked` | Block closing if mount parked input is not active. Requires `cfg_mount_parked` to be mapped. |
+| `cfg_enable_siren` | Activate warning siren before each movement. Requires `relay_siren` to be wired. |
+| `cfg_require_parked` | Block closing if mount parked input is not active. Requires `input_mount_parked` to be wired (without it the mount counts as parked). |
 | `cfg_require_parked_auto_close` | Also apply that check to the **automatic** close (rain, unsafe input). Default **off**: the automatic close then closes the roof even if the mount is not parked (weather protection comes first) and sets the alarm `Auto-Close: Unsafe! (mount NOT parked)`. With it on, the roof stays open in rain until the mount is parked (`ERROR: Mount Not Parked!`, the watchdog retries every 5 s). A manual close always needs the parked mount. |
 
 ---
 
 ### Auxiliary Switches
 
-8 freely assignable relay outputs (`cfg_aux_switch_1..8`). Each can be mapped to any relay (0–7) or `none`.
+Up to 8 freely assignable relay outputs (`relay_aux_1 … 8` in `roro-config.yaml`), for example lights or dew heaters. They show up as `Auxiliary Switch N`; an aux switch without a relay does not exist. Stop and E-STOP leave them alone.
 
-Each has a configurable startup state (`cfg_aux_switch_N_start_on`): if enabled, the relay is turned on automatically after boot.
+Each has a configurable startup state (`Aux Switch N - Start ON`): if enabled, the relay is turned on automatically after boot.
+
+## Migration from earlier versions
+
+Earlier versions chose the relays and inputs in Home Assistant (the selects `Motor Open (Half 1)`, `Limit Open (Half 1)`, `E-Stop Input`, `Unsafe Input N`, `Auxiliary Switch N - Relay`, `Power Relay (Half N)`, `Siren-Horn Relay`, `Mount Parked Input`, `Wall Button ... Input` and the switches `Input N - Normally Closed`). They are gone: enter the wiring in `roro-config.yaml` (see "Wiring"). In Home Assistant the old entities stay behind as unavailable and can be deleted. The sensors `Limit ...`, `Unsafe Input N` and `Mount Parked` and the switches `Motor ...` and `Auxiliary Switch N` keep their names but exist only for what is wired. The limit options `always_on` / `always_off` do not exist any more. The operating values keep their names and values.
 
 ## Hardware
 

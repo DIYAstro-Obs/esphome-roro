@@ -1,0 +1,10 @@
+# =========================================================
+# SLOT: roof motor output that is not wired (stand-in, no entity in Home Assistant)
+# Included with: id
+# The logic switches the id on and off without asking whether it is wired.
+# =========================================================
+switch:
+  - platform: template
+    id: ${id}
+    internal: true
+    optimistic: true

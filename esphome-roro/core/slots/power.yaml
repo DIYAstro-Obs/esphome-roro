@@ -1,0 +1,17 @@
+# =========================================================
+# SLOT: power relay of the drive of one roof half
+# Included with: id, half (label for the log), relay
+# Switched on before the movement and off after it (the delay is "Power Relay Delay").
+# =========================================================
+switch:
+  - platform: template
+    id: ${id}
+    name: "Power Relay (${half})"
+    icon: "mdi:power-plug"
+    internal: true
+    turn_on_action:
+      - switch.turn_on: phys_relay_${relay}
+      - lambda: 'ESP_LOGI("roof", "Power Relay (${half}) turned ON");'
+    turn_off_action:
+      - switch.turn_off: phys_relay_${relay}
+      - lambda: 'ESP_LOGI("roof", "Power Relay (${half}) turned OFF");'

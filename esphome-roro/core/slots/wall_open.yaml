@@ -1,0 +1,17 @@
+# =========================================================
+# SLOT: wall button "open the roof"
+# Included with: pin
+# Acts when the button becomes active (nc_inputs: when its contact opens).
+# =========================================================
+binary_sensor:
+  - platform: copy
+    source_id: phys_input_${pin}
+    id: wall_button_open
+    name: "Wall Button Open"
+    internal: true
+    filters:
+      - lambda: 'return ${"!" if (pin | int) in nc_inputs else ""}x;'
+    on_press:
+      then:
+        - lambda: 'ESP_LOGI("input", "Wall button OPEN pressed");'
+        - script.execute: sequence_open_roof

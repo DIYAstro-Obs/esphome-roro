@@ -2,7 +2,7 @@
 # HA-RoRo-Controller - entry point
 #
 # The installation is configured in ONE file: esphome-roro/config/roro-config.yaml
-# (device name, board, network, roof mode, drive, limit switch logic).
+# (device name, board, network, roof mode, drive, limit switch logic, which relay / input is used for what).
 # This file only holds what every installation needs: ESP32, API, web interface, OTA and the package list.
 # =========================================================
 substitutions: !include esphome-roro/config/roro-config.yaml
@@ -51,16 +51,9 @@ ota:
 # =========================================================
 # PACKAGES (what is included follows from roro-config.yaml)
 # =========================================================
+# (ESPHome reports the failing package that comes LAST in a list first: the roof controller with its checks is at
+# the end, so a wrong value in roro-config.yaml is named by a check and not by a missing board file.)
 packages:
-  # Wrong values in roro-config.yaml stop here with a message that names the problem
-  checks: !include esphome-roro/config/checks.yaml
-
-  # Device name, compile-time constants, boot actions
-  boot: !include esphome-roro/core/boot.yaml
-
-  # Hardware-independent settings (timings, policies, safety switches)
-  config_common: !include esphome-roro/core/config_common.yaml
-
   # Board: I2C expanders, physical inputs and relays (exactly one)
   board: !include esphome-roro/hardware/hw_${hardware}.yaml
   hw_pins: !include esphome-roro/hardware/hw_${hardware}_pins.yaml
@@ -68,16 +61,10 @@ packages:
   # Network: Ethernet (board specific) or WiFi. ESPHome does not allow both.
   network: !include esphome-roro/network/${'ethernet_' + hardware if network == 'ethernet' else 'wifi'}.yaml
 
-  # Board-agnostic routing (virtual interface, unsafe inputs, aux switches)
-  io_routing: !include esphome-roro/core/io_routing.yaml
-
   # Optional features
   feature_sysmon: !include esphome-roro/features/system_monitor.yaml
   feature_sysmon_wifi: !include esphome-roro/features/${'system_monitor_wifi' if network == 'wifi' else 'none'}.yaml
   feature_current: !include esphome-roro/features/${'ina219_real' if ina219 else 'none'}.yaml
 
-  # Drive module: motor relays or impulse (drive: in roro-config.yaml)
-  drive: !include esphome-roro/core/drive_${drive}.yaml
-
-  # Core logic: sequences, cover entity, state
-  logic: !include esphome-roro/core/logic_observatory.yaml
+  # The roof controller itself: checks, settings, relays and inputs as wired in roro-config.yaml, drive, logic
+  roro: !include esphome-roro/roro.yaml

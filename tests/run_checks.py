@@ -3,7 +3,8 @@
 
 Steps (the same as the CI workflow):
   1. firmware: dummy secrets, `esphome config` and `esphome compile` for the ethernet and wifi variant
-  2. tests:    the simulation tests (pytest)
+  2. examples: `esphome config` and `esphome compile` of every esphome-roro/config/examples/*.yaml
+  3. tests:    the simulation tests (pytest)
 
 The repository is mirrored into ~/.cache/roro-checks (builds on /mnt/c are slow). Real secrets
 (secrets.yaml, *.secrets) are never copied. Only the Python standard library is used here; the tools
@@ -115,6 +116,23 @@ def check_firmware(py: pathlib.Path, variant: str) -> bool:
     return run_logged("esphome compile " + variant, esphome + ["compile", entry], work)
 
 
+def check_examples(py: pathlib.Path) -> bool:
+    """Every example configuration (esphome-roro/config/examples) has to validate and compile (ethernet)."""
+    examples = sorted((REPO / "esphome-roro/config/examples").glob("*.yaml"))
+    work = WORK / "fw-ethernet"
+    mirror(work)  # keeps the build cache of the ethernet variant: only the wiring changes between the examples
+    shutil.copy(work / "tests" / "ci" / "secrets.ci.yaml", work / "secrets.yaml")
+    esphome = [str(py), "-m", "esphome", "-s", "network", "ethernet"]
+    config = work / "esphome-roro/config/roro-config.yaml"
+    ok = True
+    for example in examples:
+        say("   " + example.name)
+        shutil.copy(example, config)
+        ok = run_logged("esphome config " + example.stem, esphome + ["config", "ha-roro-controller.yaml"], work) and ok
+        ok = run_logged("esphome compile " + example.stem, esphome + ["compile", "ha-roro-controller.yaml"], work) and ok
+    return ok
+
+
 def check_tests(py: pathlib.Path, pytest_args) -> "tuple[bool, str]":
     if shutil.which("g++") is None:
         say("[!] g++ is missing (needed to build the simulation). Install it with: " + APT_HINT)
@@ -156,6 +174,11 @@ def main() -> int:
             start = time.monotonic()
             ok = check_firmware(py, variant)
             results.append(("firmware " + variant, ok, time.monotonic() - start, ""))
+        say("")
+        say("== example configurations (config + compile) ==")
+        start = time.monotonic()
+        ok = check_examples(py)
+        results.append(("example configs", ok, time.monotonic() - start, ""))
 
     if not args.firmware_only:
         say("")

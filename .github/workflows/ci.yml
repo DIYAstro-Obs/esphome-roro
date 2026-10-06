@@ -28,6 +28,16 @@ jobs:
       # the network variant overrides `network:` of esphome-roro/config/roro-config.yaml
       - run: esphome -s network ${{ matrix.variant }} config ha-roro-controller.yaml
       - run: esphome -s network ${{ matrix.variant }} compile ha-roro-controller.yaml
+      # every example configuration has to build too (it replaces roro-config.yaml)
+      - name: Example configurations
+        if: matrix.variant == 'ethernet'
+        run: |
+          for example in esphome-roro/config/examples/*.yaml; do
+            echo "== $example"
+            cp "$example" esphome-roro/config/roro-config.yaml
+            esphome -s network ethernet config ha-roro-controller.yaml
+            esphome -s network ethernet compile ha-roro-controller.yaml
+          done
 
   simulation:
     name: Simulation tests

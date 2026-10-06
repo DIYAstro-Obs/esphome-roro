@@ -65,7 +65,7 @@ script:
     mode: single
     then:
       - switch.turn_on: logical_power_h1
-      - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+      - delay: !lambda 'return roro_has_power_h1 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_on: logical_motor_open
       - lambda: 'id(impulse_dir_h1) = 1;'
       - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
@@ -79,7 +79,7 @@ script:
     mode: single
     then:
       - switch.turn_on: logical_power_h1
-      - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+      - delay: !lambda 'return roro_has_power_h1 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_on: logical_motor_close
       - lambda: 'id(impulse_dir_h1) = -1;'
       - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
@@ -93,7 +93,7 @@ script:
     mode: single
     then:
       - switch.turn_on: logical_power_h2
-      - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+      - delay: !lambda 'return roro_has_power_h2 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_on: logical_motor_open_2
       - lambda: 'id(impulse_dir_h2) = 1;'
       - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
@@ -107,7 +107,7 @@ script:
     mode: single
     then:
       - switch.turn_on: logical_power_h2
-      - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+      - delay: !lambda 'return roro_has_power_h2 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_on: logical_motor_close_2
       - lambda: 'id(impulse_dir_h2) = -1;'
       - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
@@ -133,7 +133,8 @@ script:
       # the drive stopped by itself at its limit
       - lambda: |-
           int dir = id(impulse_dir_h1);
-          if ((dir == 1 && id(combined_limit_open)) || (dir == -1 && id(combined_limit_close))) {
+          if ((dir == 1 && roro_limit_open_h1(id(logical_limit_open).state, id(logical_limit_open_aux).state)) ||
+              (dir == -1 && roro_limit_close_h1(id(logical_limit_close).state, id(logical_limit_close_aux).state))) {
             id(impulse_dir_h1) = 0;
           }
       - if:
@@ -145,7 +146,7 @@ script:
               return true;
           then:
             - switch.turn_on: logical_power_h1
-            - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+            - delay: !lambda 'return roro_has_power_h1 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
             - if:
                 condition:
                   lambda: 'return id(impulse_dir_h1) == 1;'
@@ -180,7 +181,8 @@ script:
       # the drive stopped by itself at its limit
       - lambda: |-
           int dir = id(impulse_dir_h2);
-          if ((dir == 1 && id(combined_limit_open_2)) || (dir == -1 && id(combined_limit_close_2))) {
+          if ((dir == 1 && roro_limit_open_h2(id(logical_limit_open_2).state, id(logical_limit_open_aux_2).state)) ||
+              (dir == -1 && roro_limit_close_h2(id(logical_limit_close_2).state, id(logical_limit_close_aux_2).state))) {
             id(impulse_dir_h2) = 0;
           }
       - if:
@@ -192,7 +194,7 @@ script:
               return true;
           then:
             - switch.turn_on: logical_power_h2
-            - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+            - delay: !lambda 'return roro_has_power_h2 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
             - if:
                 condition:
                   lambda: 'return id(impulse_dir_h2) == 1;'

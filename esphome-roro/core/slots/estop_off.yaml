@@ -1,0 +1,7 @@
+# =========================================================
+# SLOT: no E-STOP input wired (stand-in: never active)
+# =========================================================
+binary_sensor:
+  - platform: template
+    id: logical_estop
+    internal: true

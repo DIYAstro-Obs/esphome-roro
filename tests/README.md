@@ -1,10 +1,15 @@
 # Simulation tests
 
 The roof logic is tested without hardware. `tests/sim/build_sim.py` generates a variant of the
-controller for the ESPHome `host` platform: the core packages (`esphome-roro/core/*.yaml`) are used
-unchanged, only the PCF8574 inputs and relays are replaced by template entities and a small roof
-model. The tests start the compiled program and drive it through the native API, exactly like Home
-Assistant does (`aioesphomeapi`).
+controller for the ESPHome `host` platform: the core (`esphome-roro/roro.yaml` with `core/*.yaml` and the
+slot files) is used unchanged, only the PCF8574 inputs and relays are replaced by 16 template inputs and 16
+template relays and a small roof model. The tests start the compiled program and drive it through the native
+API, exactly like Home Assistant does (`aioesphomeapi`).
+
+Which relay and input is used for what, the roof mode, the drive and the limit logic are compile-time
+settings (`esphome-roro/config/roro-config.yaml`), so every wiring a test needs is its own build. The wiring of
+the simulated installations is in `wiring.py` (layouts: `full`, `sparse`, `nolimits`, ...), the list of builds in
+`profiles.py` (`BUILDS`).
 
 ## Running
 
@@ -13,7 +18,7 @@ The host platform only builds on Linux. On Windows use WSL (Ubuntu), the manuall
 **Windows (by hand, never started by the deploy scripts):**
 
 ```powershell
-.\scripts\check.ps1                 # firmware compile (ethernet + wifi) and simulation tests
+.\scripts\check.ps1                 # firmware compile (ethernet + wifi), the example configs and simulation tests
 .\scripts\check.ps1 -TestsOnly      # only the simulation tests (~3 min)
 .\scripts\check.ps1 -FirmwareOnly   # only the firmware compile
 .\scripts\check.ps1 -TestsOnly -k estop   # everything else goes to pytest
@@ -29,34 +34,38 @@ environment in `~/.cache/roro-venv` and never copies `secrets.yaml` or `*.secret
 **Linux / WSL directly:** `python3 tests/run_checks.py [--tests-only|--firmware-only] [pytest args]`,
 or manually: `pip install -r tests/requirements.txt && python -m pytest`.
 
-The simulation uses port 6053, run only one pytest process at a time. The first run compiles one build per configuration (about a dozen, at most `RORO_BUILD_JOBS` = 4 in parallel because each compile needs a gigabyte or two); later runs reuse the cached builds.
+The simulation uses port 6053, run only one pytest process at a time. The first run compiles one build per configuration (about 27, at most `RORO_BUILD_JOBS` = 4 in parallel because each compile needs a gigabyte or two); later runs reuse the cached builds. A full run compiles all builds up front; a run with few tests (`-k ...`) compiles only the builds its tests ask for.
 
 ## Layout
 
 | File | Purpose |
 |------|---------|
-| `sim/build_sim.py` | Generates one simulation project per configuration (roro-config.yaml + hardware layer + roof model) into `.sim-build/<roof_mode>-<drive>-<limit_logic>/` |
+| `sim/build_sim.py` | Generates one simulation project per configuration (roro-config.yaml + hardware layer + roof model) into `.sim-build/<roof_mode>-<control>-<limit_logic>-<layout>/` |
+| `wiring.py` | The wiring of the simulated installations (layouts): which relay / input carries which function, as keys of roro-config.yaml |
 | `roro.py` | Test client: process start/restart, entity access, waiting, relay interlock check |
-| `profiles.py` | Installation profiles: roof mode, drive and limit logic select the compiled build (`Profile.build`); the rest (wiring, timings) is applied through the entities |
+| `profiles.py` | Installation profiles: roof mode, drive, limit logic and wiring select the compiled build (`Profile.build`, listed in `BUILDS`); only the operating values (timings, ...) are applied through the entities |
 | `test_roof_motion.py` | Regular behaviour: open/close, stagger, stop, E-STOP, unsafe, auto-close, wall button |
 | `test_functions.py` | Warning delay and siren, aux switches, unsafe inputs (arming, cooldown, channels, all actions), mount parked, wall buttons |
 | `test_limits.py` | Limit logic (primary/aux/or/and), dead primary switch, NC limit switches, no limit switches, a jammed half |
 | `test_impulse_modes.py` | Impulse drives (pulse length, power relay order, toggle vs. pair, jam, reversing, stop) |
 | `test_regressions.py` | Regression tests for the bugs found in the review (status after aborts and reboots, NC inputs) |
+| `test_config_checks.py` | Wrong configurations fail with a message that names the problem; right ones produce exactly the wired entities (`esphome config` only, nothing is compiled) |
 | `ci/` | Dummy secrets for the firmware compile (CI and local; the network variant is `esphome -s network wifi ...`) |
 | `run_checks.py` | Local runner (started by `scripts/check.ps1`): firmware compile + tests in WSL |
 
-Simulated wiring (relays 0/1 = H1 open/close, 2/3 = H2; inputs 0/1 = H1 limits open/close, 2/3 = H2,
-4 = E-STOP, 5 = rain, 6 = mount parked, 7 = wall button open) is documented in `profiles.py`.
-The roof model has three drive types, selected by the `Sim Drive` select: `relay` (moves while the relay is
+Simulated wiring (relays 0/1 = H1 open/close, 2/3 = H2, 4/5 = power relays, 6 = siren, 7/8 = aux switches;
+inputs 0/1 = H1 limits open/close, 2/3 = H2, 4 = E-STOP, 5 = rain, 6 = mount parked, 7 = wall button open,
+8/9/10 = unsafe 2/3/4, 11 = wall button close, 12..15 = aux limit switches) is documented in `wiring.py`.
+The roof model has three drive types, fixed by the control of the build: `relay` (moves while the relay is
 on), `impulse_pair` (a pulse on the open/close relay starts the travel, a pulse for the running direction stops
 it) and `impulse_toggle` (one relay per half: a pulse stops a running roof or starts it in the other direction).
-`Sim Needs Power` makes the drive accept pulses only while the power relay (relay 4 = H1, 5 = H2) is on.
-Inputs 4..7 are driven by the `Sim Input N` switches, `Sim Stuck` (or `Sim Stuck H1/H2` for one half) jams the
-roof, and `RORO_SIM_POS=<0..1>` presets the roof position when the program is restarted (`RORO_SIM_POS_H2`
-overrides the second half). Further model switches: `Sim Aux Limits` (inputs 4..7 become aux limit switches that
-trigger at 60 % / 40 % of the travel), `Sim Limits NC` (limit switches wired normally closed) and
-`Sim Primary Dead` (the primary limit switches never report the limit).
+An impulse drive with power relays accepts pulses only while the power relay is on.
+The inputs the model does not drive are driven by the `Sim Input N` switches (the state of the switch is the
+level of the input; an input wired normally closed rests ON), `Sim Stuck` (or `Sim Stuck H1/H2` for one half)
+jams the roof, and `RORO_SIM_POS=<0..1>` presets the roof position when the program is restarted
+(`RORO_SIM_POS_H2` overrides the second half). `Sim Primary Dead` makes the primary limit switches never
+report the limit. The aux limit switches (inputs 12..15, where the layout wires them) trigger at 60 % / 40 % of
+the travel.
 
 ## Regression tests
 

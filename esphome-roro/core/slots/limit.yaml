@@ -1,0 +1,14 @@
+# =========================================================
+# SLOT: limit switch (primary or aux, one direction of one roof half) on an input
+# Included with: id, name, pin
+#
+# The sensor follows the input as it changes (no polling). An input wired normally closed (nc_inputs in
+# roro-config.yaml) is inverted, so "on" always means "the roof stands on this switch".
+# =========================================================
+binary_sensor:
+  - platform: copy
+    source_id: phys_input_${pin}
+    id: ${id}
+    name: "${name}"
+    filters:
+      - lambda: 'return ${"!" if (pin | int) in nc_inputs else ""}x;'

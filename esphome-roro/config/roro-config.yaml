@@ -2,8 +2,13 @@
 # ROOF CONTROLLER CONFIGURATION
 #
 # Edit this file, then flash the device again (ESPHome dashboard: Install).
-# One flat list of keys. The wiring (which relay / input is used for what) is still chosen in
-# Home Assistant for now; timings, unsafe action, siren and so on are always set in Home Assistant.
+# It is one flat list of keys; every key has to be present. Wrong values stop the build with a
+# message that names the problem (esphome-roro/config/checks.yaml).
+#
+# Wiring: a number is the relay output / optocoupler input of the board (KC868-A8: 0..7),
+# `none` means "not used". A function that is not wired does not exist (no entity in Home Assistant).
+# Operating values (travel times, delays, impulse duration, unsafe action, siren on/off, ...) are
+# not set here but in Home Assistant.
 # =========================================================
 
 # --- device ---
@@ -16,6 +21,51 @@ debounce_limit_ms: 50ms       # debounce of the inputs
 
 # --- roof ---
 roof_mode: single             # single | dual_sync | dual_stagger
-drive: relay                  # relay | impulse (an impulse drive toggles when open and close use the same relay)
+drive: relay                  # relay | impulse
 limit_logic_open: primary     # primary | aux | or | and
-limit_logic_close: primary    # a limit switch that is not assigned does not take part in the logic
+limit_logic_close: primary    # a limit switch that is not wired does not take part in the logic
+
+# --- relays: roof motors ---
+# relay drive: the motor runs while its relay is on. impulse drive: a short pulse starts the drive;
+# with open and close on the SAME relay the drive is a toggle drive (a pulse stops a running roof or
+# starts it the other way).
+relay_open_h1: 0
+relay_close_h1: 1
+relay_open_h2: none           # half 2 only with roof_mode dual_sync / dual_stagger
+relay_close_h2: none
+relay_power_h1: none          # power relay of the drive (switched on before, off after the movement)
+relay_power_h2: none          # may be the same relay as relay_power_h1
+relay_siren: none             # warning siren / horn
+
+# --- relays: auxiliary switches (lights, heater, ... in Home Assistant: "Auxiliary Switch N") ---
+relay_aux_1: none
+relay_aux_2: none
+relay_aux_3: none
+relay_aux_4: none
+relay_aux_5: none
+relay_aux_6: none
+relay_aux_7: none
+relay_aux_8: none
+
+# --- inputs: limit switches (primary and optional aux switch per direction and half) ---
+input_limit_open_h1: 0
+input_limit_close_h1: 1
+input_limit_open_aux_h1: none
+input_limit_close_aux_h1: none
+input_limit_open_h2: none
+input_limit_close_h2: none
+input_limit_open_aux_h2: none
+input_limit_close_aux_h2: none
+
+# --- inputs: safety and operation ---
+input_estop: none             # E-STOP: stops everything and locks the controller until it is reset
+input_wall_open: none         # wall button: open the roof
+input_wall_close: none        # wall button: close the roof
+input_mount_parked: none      # mount parked signal (not wired = counts as parked)
+input_unsafe_1: none          # unsafe conditions (rain, wind, ...); arming delay and cooldown in Home Assistant
+input_unsafe_2: none
+input_unsafe_3: none
+input_unsafe_4: none
+
+# --- inputs wired normally closed (the contact opens when the signal is active, e.g. E-STOP loop) ---
+nc_inputs: []                 # list of input numbers, e.g. [4] or [0, 1, 4]

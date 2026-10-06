@@ -1,0 +1,61 @@
+# =========================================================
+# EXAMPLE: KinCony KC868-A8, one roof half, impulse drive (garage door opener, toggle)
+#
+# Copy this file over esphome-roro/config/roro-config.yaml and adjust it to your wiring.
+#
+# The drive has one button input: a pulse starts it, a pulse while it runs stops it, the next pulse starts it the
+# other way. Open and close therefore use the SAME relay (relay_open_h1 = relay_close_h1 = 0).
+#
+# Relays   0  drive button (toggle)   1  power relay of the drive   2  warning siren
+# Inputs   0 / 1  limit switches open / close (primary), 2 / 3 the aux switches of the same positions
+#          4  E-STOP loop (wired normally closed)   5 / 6  wall buttons open / close   7  rain sensor
+# The limit logic "or" lets either switch of a position stop the roof; "and" would need both.
+# =========================================================
+name: ha-roro-controller
+log_level: INFO
+hardware: kincony_kc868_a8
+network: ethernet
+ina219: false
+debounce_limit_ms: 50ms
+
+roof_mode: single
+drive: impulse
+limit_logic_open: or
+limit_logic_close: or
+
+relay_open_h1: 0
+relay_close_h1: 0
+relay_open_h2: none
+relay_close_h2: none
+relay_power_h1: 1
+relay_power_h2: none
+relay_siren: 2
+
+relay_aux_1: none
+relay_aux_2: none
+relay_aux_3: none
+relay_aux_4: none
+relay_aux_5: none
+relay_aux_6: none
+relay_aux_7: none
+relay_aux_8: none
+
+input_limit_open_h1: 0
+input_limit_close_h1: 1
+input_limit_open_aux_h1: 2
+input_limit_close_aux_h1: 3
+input_limit_open_h2: none
+input_limit_close_h2: none
+input_limit_open_aux_h2: none
+input_limit_close_aux_h2: none
+
+input_estop: 4
+input_wall_open: 5
+input_wall_close: 6
+input_mount_parked: none
+input_unsafe_1: 7
+input_unsafe_2: none
+input_unsafe_3: none
+input_unsafe_4: none
+
+nc_inputs: [4]

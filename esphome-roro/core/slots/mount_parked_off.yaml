@@ -1,0 +1,8 @@
+# =========================================================
+# SLOT: no "mount parked" input wired (stand-in: the mount always counts as parked)
+# =========================================================
+binary_sensor:
+  - platform: template
+    id: mount_parked
+    internal: true
+    lambda: 'return true;'

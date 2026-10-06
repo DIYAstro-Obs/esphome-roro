@@ -1,9 +1,10 @@
 # =========================================================
-# BOOT: device name, compile-time configuration and the two boot actions
+# BOOT: device name, compile-time configuration and the boot action
 #
 # The build flags turn the values of esphome-roro/config/roro-config.yaml into constants for the C++
-# lambdas (core/roro_config.h), so the logic never asks at runtime which mode is configured. (The drive is
-# not a constant: the entry file includes core/drive_<drive>.yaml.)
+# lambdas (core/roro_config.h), so the logic never asks at runtime which mode or wiring is configured.
+# (The drive is not a constant: the core package includes core/drive_<drive>.yaml. Which relays and
+# inputs are wired is decided by the slot files in core/slots/.)
 # =========================================================
 esphome:
   name: ${name}
@@ -18,31 +19,25 @@ esphome:
       - -DRORO_ROOF_MODE=${['single', 'dual_sync', 'dual_stagger'].index(roof_mode)}
       - -DRORO_LIMIT_LOGIC_OPEN=${['primary', 'aux', 'or', 'and'].index(limit_logic_open)}
       - -DRORO_LIMIT_LOGIC_CLOSE=${['primary', 'aux', 'or', 'and'].index(limit_logic_close)}
-  # Settings (selects, numbers, switches with restore_value) restore themselves; only these two
-  # things have to happen once the whole configuration is up.
-  # A list: other packages (the simulation hardware) add their own on_boot automation, and a single
-  # on_boot block of a later package would replace this one (including its priority).
+      - -DRORO_HAS_LIMIT_OPEN_H1=${0 if input_limit_open_h1 == 'none' else 1}
+      - -DRORO_HAS_LIMIT_OPEN_AUX_H1=${0 if input_limit_open_aux_h1 == 'none' else 1}
+      - -DRORO_HAS_LIMIT_CLOSE_H1=${0 if input_limit_close_h1 == 'none' else 1}
+      - -DRORO_HAS_LIMIT_CLOSE_AUX_H1=${0 if input_limit_close_aux_h1 == 'none' else 1}
+      - -DRORO_HAS_LIMIT_OPEN_H2=${0 if input_limit_open_h2 == 'none' else 1}
+      - -DRORO_HAS_LIMIT_OPEN_AUX_H2=${0 if input_limit_open_aux_h2 == 'none' else 1}
+      - -DRORO_HAS_LIMIT_CLOSE_H2=${0 if input_limit_close_h2 == 'none' else 1}
+      - -DRORO_HAS_LIMIT_CLOSE_AUX_H2=${0 if input_limit_close_aux_h2 == 'none' else 1}
+      - -DRORO_HAS_POWER_H1=${0 if relay_power_h1 == 'none' else 1}
+      - -DRORO_HAS_POWER_H2=${0 if relay_power_h2 == 'none' else 1}
+  # Settings (selects, numbers, switches with restore_value) restore themselves. The auxiliary switches
+  # with "Start ON" add their own boot action (slots/aux_switch.yaml). A list: other packages add boot
+  # actions too, and a single on_boot block of a later package would replace this one.
   on_boot:
     - priority: -100
       then:
-        # Auxiliary switches with "Start ON" are switched on after boot
+        # Warn when no limit switch is wired
         - lambda: |-
-            if (id(cfg_aux_switch_1_start_on).state) id(aux_switch_1).turn_on();
-            if (id(cfg_aux_switch_2_start_on).state) id(aux_switch_2).turn_on();
-            if (id(cfg_aux_switch_3_start_on).state) id(aux_switch_3).turn_on();
-            if (id(cfg_aux_switch_4_start_on).state) id(aux_switch_4).turn_on();
-            if (id(cfg_aux_switch_5_start_on).state) id(aux_switch_5).turn_on();
-            if (id(cfg_aux_switch_6_start_on).state) id(aux_switch_6).turn_on();
-            if (id(cfg_aux_switch_7_start_on).state) id(aux_switch_7).turn_on();
-            if (id(cfg_aux_switch_8_start_on).state) id(aux_switch_8).turn_on();
-
-        # Warn when no limit switch is configured
-        - lambda: |-
-            bool has_limits = (id(cfg_limit_open).current_option() != "none" ||
-                               id(cfg_limit_close).current_option() != "none" ||
-                               id(cfg_limit_open_2).current_option() != "none" ||
-                               id(cfg_limit_close_2).current_option() != "none");
-            if (!has_limits) {
+            if (!roro_has_any_limit) {
               ESP_LOGW("safety", "=========================================================");
               ESP_LOGW("safety", "WARNING: No limit switches configured!");
               ESP_LOGW("safety", "State recovery after power outage is IMPOSSIBLE.");

@@ -1,0 +1,8 @@
+# =========================================================
+# SLOT: limit switch that is not wired (stand-in: never reports the limit, no entity in Home Assistant)
+# Included with: id
+# =========================================================
+binary_sensor:
+  - platform: template
+    id: ${id}
+    internal: true

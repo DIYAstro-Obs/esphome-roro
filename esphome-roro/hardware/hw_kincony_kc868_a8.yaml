@@ -23,9 +23,8 @@ pcf8574:
   - id: "pcf8574_hub_in_1"   # Optocouplers (Inputs)
     address: 0x22
 
-# --- 4. HARDWARE CONFIGURATION + VIRTUAL INTERFACE ---
-# NOTE: Physical I/O, config selects, and virtual template entities
-# are included via the packages system in ha-roro-controller.yaml
+# --- 4. PHYSICAL I/O ---
+# The inputs and relays (phys_input_N / phys_relay_N) are in hw_kincony_kc868_a8_pins.yaml.
 
 # --- 5. AUXILIARY COMPONENTS ---
 # These are additional features not part of the core roof control
@@ -42,7 +41,5 @@ one_wire:
 
 # =========================================================
 # NOTES:
-# - All roof control is done through the virtual interface (logical_*)
-# - Configure which physical I/O to use via Home Assistant UI
-# - See hw_kincony_kc868_a8_config.yaml for available options
+# - Which relay / input is used for what is set in esphome-roro/config/roro-config.yaml
 # =========================================================

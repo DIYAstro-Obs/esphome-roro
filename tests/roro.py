@@ -9,6 +9,7 @@ import time
 import aioesphomeapi
 
 PORT = 6053
+PINS = 16  # relays of the simulated board
 
 
 def _domain(cls_name: str, suffix: str) -> str:
@@ -23,7 +24,7 @@ INTERLOCKED_RELAYS = ((0, 1), (2, 3))
 
 class Roro:
     def __init__(self, programs: dict, default_build: tuple, workdir):
-        self.programs = programs  # build (roof_mode, drive, limit_logic) -> compiled program
+        self.programs = programs  # build (roof_mode, control, limit_logic, layout) -> compiled program
         self.build = default_build
         self.program = programs[default_build]
         self.workdir = workdir
@@ -95,7 +96,7 @@ class Roro:
             self._log = None
 
     async def use(self, profile):
-        """Run the program that has the roof mode, drive and limit logic of `profile` compiled in."""
+        """Run the program that has the roof mode, drive, limit logic and wiring of `profile` compiled in."""
         if profile.build == self.build:
             return
         await self.stop()
@@ -128,7 +129,7 @@ class Roro:
             return
         value = state if domain == "cover" else getattr(state, "state", None)
         self.events.append((time.monotonic(), domain, name, value))
-        m = re.fullmatch(r"Hardware Relay (\d)", name)
+        m = re.fullmatch(r"Hardware Relay (\d+)", name)
         if domain == "switch" and m:
             self._relay_on[int(m.group(1))] = bool(value)
             for a, b in INTERLOCKED_RELAYS:
@@ -150,6 +151,13 @@ class Roro:
 
     def relay(self, n: int) -> bool:
         return bool(self.value("switch", f"Hardware Relay {n}"))
+
+    def all_relays_off(self) -> bool:
+        return not any(self.relay(n) for n in range(PINS))
+
+    def has(self, domain: str, name: str) -> bool:
+        """Whether the controller has this entity (an unwired function does not exist)."""
+        return (domain, name) in self.infos
 
     def position(self, half: int) -> float:
         return float(self.value("sensor", f"Sim Position H{half}") or 0.0)

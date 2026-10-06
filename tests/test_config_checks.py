@@ -1,0 +1,171 @@
+"""Checks of roro-config.yaml: a wrong configuration has to fail when ESPHome validates it, with a message that
+names the problem (esphome-roro/config/checks.yaml), and a right one has to produce exactly the entities that are
+wired. These tests only validate the configuration (`esphome config`, a few seconds each), nothing is compiled.
+"""
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+
+
+EXAMPLES = sorted((REPO / "esphome-roro/config/examples").glob("*.yaml"))
+
+
+def run_config(tmp_path: pathlib.Path, overrides: dict, base: "pathlib.Path | None" = None) -> "tuple[int, str]":
+    """`esphome config` of the real entry file with some keys of roro-config.yaml replaced (`base`: another
+    file instead of the shipped roro-config.yaml, e.g. an example)."""
+    work = tmp_path / "project"
+    shutil.copytree(REPO / "esphome-roro", work / "esphome-roro", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy(REPO / "ha-roro-controller.yaml", work)
+    shutil.copy(REPO / "tests/ci/secrets.ci.yaml", work / "secrets.yaml")
+
+    config = work / "esphome-roro/config/roro-config.yaml"
+    if base is not None:
+        shutil.copy(base, config)
+    text = config.read_text(encoding="utf-8")
+    for key, value in overrides.items():
+        rendered = "[" + ", ".join(str(v) for v in value) + "]" if isinstance(value, list) else str(value)
+        text, count = re.subn(rf"^{key}:.*$", f"{key}: {rendered}", text, flags=re.M)
+        assert count == 1, f"key {key} is not in roro-config.yaml"
+    config.write_text(text, encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, "-m", "esphome", "config", "ha-roro-controller.yaml"],
+        cwd=work,
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode, result.stdout + result.stderr
+
+
+DUAL = {"roof_mode": "dual_sync", "relay_open_h2": 2, "relay_close_h2": 3}
+
+INVALID = [
+    ({"roof_mode": "triple"}, "CONFIG_ERROR_roof_mode_must_be_single_or_dual_sync_or_dual_stagger"),
+    ({"drive": "magic"}, "CONFIG_ERROR_drive_must_be_relay_or_impulse"),
+    ({"limit_logic_open": "xor"}, "CONFIG_ERROR_limit_logic_open_must_be_primary_or_aux_or_or_or_and"),
+    ({"limit_logic_close": "xor"}, "CONFIG_ERROR_limit_logic_close_must_be_primary_or_aux_or_or_or_and"),
+    ({"network": "bluetooth"}, "CONFIG_ERROR_network_must_be_ethernet_or_wifi"),
+    ({"relay_open_h1": "none"}, "CONFIG_ERROR_relay_open_h1_and_relay_close_h1_must_be_set"),
+    ({"relay_close_h1": "none"}, "CONFIG_ERROR_relay_open_h1_and_relay_close_h1_must_be_set"),
+    ({"roof_mode": "dual_sync"}, "CONFIG_ERROR_a_dual_roof_needs_relay_open_h2_and_relay_close_h2"),
+    (
+        {"relay_open_h2": 2, "relay_close_h2": 3},
+        "CONFIG_ERROR_a_single_roof_must_not_wire_half_2_set_all_h2_keys_to_none",
+    ),
+    ({"input_limit_open_h2": 2}, "CONFIG_ERROR_a_single_roof_must_not_wire_half_2_set_all_h2_keys_to_none"),
+    ({"relay_siren": 8}, "CONFIG_ERROR_a_relay_number_does_not_exist_on_this_board"),
+    ({"relay_aux_1": "three"}, "CONFIG_ERROR_a_relay_number_does_not_exist_on_this_board"),
+    ({"input_estop": 8}, "CONFIG_ERROR_an_input_number_does_not_exist_on_this_board"),
+    ({"relay_siren": 0}, "CONFIG_ERROR_a_relay_is_used_for_two_functions"),
+    ({"relay_aux_1": 1, "relay_aux_2": 1}, "CONFIG_ERROR_a_relay_is_used_for_two_functions"),
+    ({"relay_power_h1": 0}, "CONFIG_ERROR_a_relay_is_used_for_two_functions"),
+    ({"input_estop": 0}, "CONFIG_ERROR_an_input_is_used_for_two_functions"),
+    ({"input_unsafe_1": 4, "input_unsafe_2": 4}, "CONFIG_ERROR_an_input_is_used_for_two_functions"),
+    ({"relay_close_h1": 0}, "CONFIG_ERROR_open_and_close_on_the_same_relay_needs_drive_impulse"),
+    ({"nc_inputs": [5]}, "CONFIG_ERROR_nc_inputs_lists_an_input_that_is_not_wired"),
+    ({"input_estop": 4, "nc_inputs": [4, 6]}, "CONFIG_ERROR_nc_inputs_lists_an_input_that_is_not_wired"),
+]
+
+
+@pytest.mark.parametrize("overrides, error", INVALID, ids=lambda v: v if isinstance(v, str) else None)
+def test_a_wrong_configuration_fails_with_a_message_that_names_the_problem(tmp_path, overrides, error):
+    code, output = run_config(tmp_path, overrides)
+    assert code != 0, "the configuration was accepted"
+    assert error in output, output[:1500]
+
+
+VALID = [
+    pytest.param({}, id="default"),
+    pytest.param({"drive": "impulse", "relay_close_h1": 0}, id="toggle drive"),
+    pytest.param(
+        {**DUAL, "drive": "impulse", "relay_close_h1": 0, "relay_open_h2": 2, "relay_close_h2": 2}, id="toggle drive, two halves"
+    ),
+    pytest.param({**DUAL, "relay_power_h1": 4, "relay_power_h2": 4}, id="one power relay for both halves"),
+    pytest.param(
+        {"input_estop": 4, "input_unsafe_1": 5, "input_mount_parked": 6, "nc_inputs": [4, 6]}, id="NC inputs that are wired"
+    ),
+    pytest.param(
+        {
+            "relay_aux_8": 7,
+            "input_limit_open_aux_h1": 4,
+            "input_limit_close_aux_h1": 5,
+            "limit_logic_open": "and",
+            "limit_logic_close": "or",
+        },
+        id="aux limit switches and logic",
+    ),
+]
+
+
+@pytest.mark.parametrize("overrides", VALID)
+def test_a_right_configuration_is_accepted(tmp_path, overrides):
+    code, output = run_config(tmp_path, overrides)
+    assert code == 0, output[:1500]
+    assert "Configuration is valid" in output
+
+
+@pytest.mark.parametrize("example", EXAMPLES, ids=lambda p: p.stem)
+def test_the_examples_are_valid(tmp_path, example):
+    code, output = run_config(tmp_path, {}, base=example)
+    assert code == 0, output[:1500]
+    assert "Configuration is valid" in output
+
+
+def has_entity(output: str, name: str) -> bool:
+    """The resolved configuration lists an entity with exactly this name."""
+    return f"name: {name}\n" in output
+
+
+def test_a_function_that_is_not_wired_has_no_entity(tmp_path):
+    code, output = run_config(tmp_path, {})
+    assert code == 0, output[:1500]
+    assert has_entity(output, "Limit Open (Half 1)")  # wired in the shipped configuration
+    assert has_entity(output, "Motor Open (Half 1)")
+    for name in (
+        "Limit Open Aux (Half 1)",
+        "Motor Open (Half 2)",
+        "Unsafe Input 1",
+        "Unsafe 1 Arm Delay",
+        "Auxiliary Switch 1",
+        "Aux Switch 1 - Start ON",
+        "Mount Parked",
+        "E-Stop",
+    ):
+        assert not has_entity(output, name), name
+
+
+def test_a_wired_function_has_its_entities(tmp_path):
+    code, output = run_config(
+        tmp_path,
+        {
+            **DUAL,
+            "relay_aux_1": 7,
+            "input_estop": 4,
+            "input_unsafe_1": 5,
+            "input_unsafe_3": 6,
+            "input_mount_parked": 7,
+            "input_limit_open_aux_h1": 3,
+        },
+    )
+    assert code == 0, output[:1500]
+    for name in (
+        "Motor Open (Half 2)",
+        "Auxiliary Switch 1",
+        "Aux Switch 1 - Start ON",
+        "E-Stop",
+        "Unsafe Input 1",
+        "Unsafe 1 Arm Delay",
+        "Unsafe 1 Cooldown",
+        "Unsafe Input 3",
+        "Mount Parked",
+        "Limit Open Aux (Half 1)",
+    ):
+        assert has_entity(output, name), name
+    for name in ("Auxiliary Switch 2", "Unsafe Input 2", "Unsafe 2 Arm Delay", "Unsafe Input 4"):
+        assert not has_entity(output, name), name

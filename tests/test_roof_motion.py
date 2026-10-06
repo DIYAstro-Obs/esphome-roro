@@ -9,19 +9,13 @@ import time
 
 import pytest
 
-from profiles import ALL_PROFILES, Profile, apply_profile
+from profiles import ALL_PROFILES, NCCTL, SINGLE, SPARSE, Profile, apply_profile, replace
 
 pytestmark = pytest.mark.slow
 
-SINGLE = Profile("single", "single")
-STAGGER = Profile("dual_stagger", "dual_stagger")
-DRIVES = ["dual_relay", "dual_impulse", "single_impulse"]
+DRIVES = ["relay", "pair", "toggle"]
 
 IMPULSE_S = 0.3  # impulse duration set by the profiles; the second half starts after the first impulse
-
-
-def all_relays_off(r) -> bool:
-    return not any(r.relay(n) for n in range(8))
 
 
 @pytest.mark.parametrize("profile", ALL_PROFILES, ids=lambda p: p.id)
@@ -33,14 +27,14 @@ async def test_open_and_close(roro, profile):
     await roro.settle(0.3)
     for half in range(1, profile.halves + 1):
         assert roro.position(half) == pytest.approx(1.0, abs=0.02)
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
     roro.cover_close()
     await roro.wait_status("CLOSED", timeout=20)
     await roro.settle(0.3)
     for half in range(1, profile.halves + 1):
         assert roro.position(half) == pytest.approx(0.0, abs=0.02)
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
 
 @pytest.mark.parametrize("drive", DRIVES)
@@ -77,8 +71,8 @@ async def test_dual_sync_starts_both_halves_together(roro, drive):
 
 
 async def test_power_relay_delay_is_skipped_without_a_power_relay(roro):
-    await apply_profile(roro, Profile("dual_sync", "dual_sync"))
-    await roro.number("Power Relay Delay", 2)  # no power relay is mapped: nothing to wait for
+    await apply_profile(roro, replace(SPARSE, id="dual_sync-sparse", roof_mode="dual_sync"))
+    await roro.number("Power Relay Delay", 2)  # no power relay is wired: nothing to wait for
 
     t0 = time.monotonic()
     roro.cover_open()
@@ -92,8 +86,7 @@ async def test_power_relay_delay_is_skipped_without_a_power_relay(roro):
 
 
 async def test_power_relay_delay_applies_with_a_power_relay(roro):
-    await apply_profile(roro, SINGLE)
-    await roro.select("Power Relay (Half 1)", "phys_relay_4")
+    await apply_profile(roro, SINGLE)  # power relay 4 is wired
     await roro.number("Power Relay Delay", 1)
 
     t0 = time.monotonic()
@@ -149,7 +142,7 @@ async def test_manual_motor_switches_are_interlocked(roro):
 
     await roro.switch("Motor Close (Half 1)", False)
     await roro.wait_for("switch", "Hardware Relay 1", lambda v: v is False, 3, "close relay off")
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
 
 async def test_motor_switches_start_off_after_a_reboot(roro):
@@ -160,7 +153,7 @@ async def test_motor_switches_start_off_after_a_reboot(roro):
     await roro.restart()
 
     assert roro.value("switch", "Motor Open (Half 1)") is False  # never restored as ON
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
 
 async def test_stop_command_halts_the_roof(roro):
@@ -172,7 +165,7 @@ async def test_stop_command_halts_the_roof(roro):
     roro.cover_stop()
     await roro.wait_stopped()
 
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
     assert 0.0 < roro.position(1) < 1.0
 
 
@@ -186,7 +179,7 @@ async def test_roof_jammed_midway_is_reported(roro):
 
     await roro.wait_alarm("ERROR: Limit Not Reached!", timeout=15)
     await roro.wait_stopped()  # not on a limit switch: INTERMEDIATE
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
     assert 0.0 < roro.position(1) < 1.0
 
 
@@ -198,12 +191,12 @@ async def test_roof_that_never_leaves_the_limit_stays_closed(roro):
     await roro.wait_alarm("ERROR: Limit Not Reached!", timeout=15)
     await roro.settle(0.5)
     assert roro.status() == "CLOSED"  # the close limit switch still reports the roof as closed
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
 
 async def test_stop_right_after_start_raises_no_drift_warning(roro):
-    """The limit switches are polled every 250 ms: a stop just after the roof left the limit must not
-    produce a 'drifted from limit' warning (and must not replace the E-STOP alarm)."""
+    """A stop just after the roof left the limit must not produce a 'drifted from limit' warning (and
+    must not replace the E-STOP alarm)."""
     await apply_profile(roro, SINGLE)
 
     for _ in range(3):
@@ -212,7 +205,7 @@ async def test_stop_right_after_start_raises_no_drift_warning(roro):
         roro.cover_stop()
         await roro.settle(1.2)
         assert "drifted" not in (roro.alarm() or ""), roro.alarm()
-        assert all_relays_off(roro)
+        assert roro.all_relays_off()
 
         roro.cover_close()
         await roro.wait_status("CLOSED", timeout=20)
@@ -223,16 +216,17 @@ async def test_estop_stops_and_locks_until_reset(roro):
 
     roro.cover_open()
     await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 10, "motor running")
+    await roro.settle(0.5)  # the roof has left its limit switch (a roof that still stands on it stays CLOSED)
     await roro.sim_input(4, True)  # E-STOP pressed (input is active-high in the simulation)
     await roro.wait_alarm("E-STOP ACTIVE", timeout=3)
     await roro.wait_stopped()
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
     # while locked, new commands are refused
     await roro.sim_input(4, False)
     roro.cover_open()
     await roro.settle(1.5)
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
     assert roro.alarm() == "E-STOP ACTIVE"
 
     await roro.press("Reset E-STOP Lockout")
@@ -245,20 +239,54 @@ async def test_estop_reset_is_refused_while_the_input_is_active(roro):
 
     await roro.sim_input(4, True)  # E-STOP pressed
     await roro.wait_alarm("E-STOP ACTIVE", timeout=3)
-    await roro.settle(0.6)  # the E-STOP input is evaluated by the 250 ms poll
 
     await roro.press("Reset E-STOP Lockout")  # still pressed: refused
     await roro.wait_alarm("E-STOP ACTIVE: release the E-STOP first", timeout=3)
     roro.cover_open()
     await roro.settle(1.5)
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
     assert roro.position(1) == pytest.approx(0.0, abs=0.02)
 
     await roro.sim_input(4, False)  # released
-    await roro.settle(0.6)
     await roro.press("Reset E-STOP Lockout")
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
+
+
+async def test_an_estop_that_is_active_at_boot_locks_the_controller(roro):
+    await apply_profile(roro, SINGLE)
+
+    await roro.restart(RORO_SIM_IN_4=1)  # the E-STOP button is pressed while the controller boots
+
+    await roro.wait_alarm("E-STOP ACTIVE", timeout=5)
+    roro.cover_open()
+    await roro.settle(1.5)
+    assert roro.all_relays_off()
+    assert roro.position(1) == pytest.approx(0.0, abs=0.02)
+    await roro.press("Reset E-STOP Lockout")  # still pressed: refused
+    await roro.wait_alarm("E-STOP ACTIVE: release the E-STOP first", timeout=3)
+
+
+async def test_an_open_nc_estop_loop_at_boot_locks_the_controller(roro):
+    await apply_profile(roro, NCCTL)
+
+    await roro.restart(RORO_SIM_IN_4=0)  # NC loop open (wire broken): active
+
+    await roro.wait_alarm("E-STOP ACTIVE", timeout=5)
+    roro.cover_open()
+    await roro.settle(1.5)
+    assert roro.all_relays_off()
+
+
+async def test_a_wall_button_that_is_held_at_boot_does_nothing(roro):
+    """Only a press while the controller runs counts: a stuck button must not open the roof at boot."""
+    await apply_profile(roro, SINGLE)
+
+    await roro.restart(RORO_SIM_IN_7=1)
+    await roro.settle(3.0)
+
+    assert roro.status() == "CLOSED"
+    assert roro.all_relays_off()
 
 
 async def test_default_policy_closes_a_half_open_roof_in_rain(roro):
@@ -292,7 +320,7 @@ async def test_policy_ignore_leaves_a_half_open_roof_alone(roro):
     await roro.sim_input(5, True)  # rain, the watchdog checks every 5 s
     await roro.settle(12.0)
     assert roro.status() == "INTERMEDIATE"
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
     assert 0.0 < roro.position(1) < 1.0
 
 
@@ -300,11 +328,11 @@ async def test_unsafe_input_prevents_opening(roro):
     await apply_profile(roro, SINGLE, unsafe_action="prevent_open")
 
     await roro.sim_input(5, True)  # rain
-    await roro.settle(0.6)  # unsafe input arms within a few polling ticks (arm delay 0)
+    await roro.wait_for("binary_sensor", "Unsafe Input 1", lambda v: v is True, 3, "armed")  # arm delay 0
     roro.cover_open()
     await roro.wait_alarm("ERROR: Unsafe Condition!", timeout=5)
     await roro.settle(1.0)
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
     assert roro.position(1) == pytest.approx(0.0, abs=0.02)
 
 
@@ -320,7 +348,7 @@ async def test_mount_not_parked_blocks_closing(roro):
     roro.cover_close()
     await roro.wait_alarm("ERROR: Mount Not Parked!", timeout=5)
     await roro.settle(1.0)
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
     assert roro.position(1) == pytest.approx(1.0, abs=0.02)
 
 

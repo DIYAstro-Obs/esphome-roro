@@ -1,0 +1,58 @@
+# =========================================================
+# EXAMPLE: KinCony KC868-A8, the minimum: one roof half, relay drive, two limit switches
+#
+# Copy this file over esphome-roro/config/roro-config.yaml and add what you wire (E-STOP, rain sensor, ...).
+# Everything that is `none` does not exist: no entity in Home Assistant, no function.
+# (The shipped esphome-roro/config/roro-config.yaml has the same wiring, with comments for every key.)
+#
+# Relays   0 / 1  open / close
+# Inputs   0 / 1  limit switches open / close
+# =========================================================
+name: ha-roro-controller
+log_level: INFO
+hardware: kincony_kc868_a8
+network: ethernet
+ina219: false
+debounce_limit_ms: 50ms
+
+roof_mode: single
+drive: relay
+limit_logic_open: primary
+limit_logic_close: primary
+
+relay_open_h1: 0
+relay_close_h1: 1
+relay_open_h2: none
+relay_close_h2: none
+relay_power_h1: none
+relay_power_h2: none
+relay_siren: none
+
+relay_aux_1: none
+relay_aux_2: none
+relay_aux_3: none
+relay_aux_4: none
+relay_aux_5: none
+relay_aux_6: none
+relay_aux_7: none
+relay_aux_8: none
+
+input_limit_open_h1: 0
+input_limit_close_h1: 1
+input_limit_open_aux_h1: none
+input_limit_close_aux_h1: none
+input_limit_open_h2: none
+input_limit_close_h2: none
+input_limit_open_aux_h2: none
+input_limit_close_aux_h2: none
+
+input_estop: none
+input_wall_open: none
+input_wall_close: none
+input_mount_parked: none
+input_unsafe_1: none
+input_unsafe_2: none
+input_unsafe_3: none
+input_unsafe_4: none
+
+nc_inputs: []

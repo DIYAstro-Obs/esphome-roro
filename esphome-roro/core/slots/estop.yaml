@@ -1,0 +1,20 @@
+# =========================================================
+# SLOT: E-STOP input
+# Included with: pin
+#
+# The E-STOP acts when the input becomes active (button pressed). Wired normally closed (nc_inputs) it acts
+# when the loop opens: button pressed, wire broken, or the loop already open at boot.
+# =========================================================
+binary_sensor:
+  - platform: copy
+    source_id: phys_input_${pin}
+    id: logical_estop
+    name: "E-Stop"
+    icon: "mdi:stop-circle-outline"
+    # an E-STOP that is active at boot (button pressed, NC loop open) locks the controller at once
+    trigger_on_initial_state: true
+    filters:
+      - lambda: 'return ${"!" if (pin | int) in nc_inputs else ""}x;'
+    on_press:
+      then:
+        - script.execute: estop_triggered

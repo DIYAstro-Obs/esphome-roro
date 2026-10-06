@@ -1,56 +1,54 @@
 # Observatory Roof Controller — Logik-Dokumentation
 
-Stand: 2026-10-05 · Abgeleitet aus `esphome-roro/core/logic_observatory.yaml` und `esphome-roro/core/io_routing.yaml`
+Stand: 2026-10-06 · Abgeleitet aus `esphome-roro/core/logic_observatory.yaml`, den Antriebsmodulen `drive_*.yaml` und den Slot-Dateien `esphome-roro/core/slots/`
 
 ---
 
 ## 1. Systemarchitektur
 
-Alle Schichten kommunizieren ausschließlich über das virtuelle Interface (`logical_*`).
-`logic_observatory.yaml` referenziert **niemals** direkt `phys_relay_*` oder `phys_input_*`.
+Die Verdrahtung (welches Relais / welcher Eingang wofür) steht in `esphome-roro/config/roro-config.yaml` und ist
+**zur Compile-Zeit festgelegt**. Für jede Funktion gibt es eine Slot-Datei in `esphome-roro/core/slots/`: Ist ein
+Relais bzw. Eingang zugeordnet, hängt der Slot ein `logical_*`-Objekt an `phys_relay_N` / `phys_input_N`; ist er
+`none`, entsteht ein **Platzhalter** ohne Entity in Home Assistant, der nichts tut bzw. nie etwas meldet. Die Logik
+fragt deshalb nie, ob etwas verdrahtet ist, und referenziert **niemals** direkt `phys_relay_*` oder `phys_input_*`.
+Was verdrahtet ist, kennt sie nur als Konstante (`roro_has_*` in `roro_config.h`, z. B. für "Limit-Schalter
+vorhanden?").
 
 ```mermaid
 flowchart TB
-    HA["Home Assistant / MQTT\ncover_observatory_roof"]
-    WB["phys_input_0..7\n(on_state)"]
-    HIP["handle_input_change\n(NC-bereinigt)\nio_routing.yaml"]
+    HA["Home Assistant\ncover_observatory_roof"]
+    WB["Wandtaster-Slots\nwall_open / wall_close\n(on_press)"]
+    ES["E-STOP-Slot\n(on_press, auch beim Booten)"]
     SOR["sequence_open_roof"]
     SCR["sequence_close_roof"]
     SAM["stop_all_motors"]
+    EST["estop_triggered"]
     SMO["start_motors_open"]
     SMC["start_motors_close"]
-    IMP["impulse_open/close_h1/h2"]
-    LMO["logical_motor_open/open_2\nlogical_power_h1/h2"]
-    LMC["logical_motor_close/close_2\nlogical_power_h1/h2"]
-    PHY["phys_relay_0..7"]
-    INTERVAL["250ms Interval\nio_routing.yaml"]
-    PHYIN["phys_input_0..7\n(XOR NC-Inversion)"]
-    VLS["logical_limit_open/close\nlogical_limit_*_aux\nunsafe_input_1..4\nmount_parked"]
-    WATCHDOG["Auto-Close Watchdog\n5s Interval\nlogic_observatory.yaml"]
+    DRV["Antriebsmodul\ndrive_relay / drive_impulse\n(Hooks drive_*)"]
+    LM["logical_motor_*\nlogical_power_h1/h2\nlogical_siren, aux_switch_N\n(Relais-Slots)"]
+    PHY["phys_relay_0..N"]
+    PHYIN["phys_input_0..N"]
+    LIM["Eingangs-Slots (copy-Sensoren,\nNC-Inversion beim Kopieren)\nlogical_limit_*, unsafe_input_N,\nmount_parked, logical_estop"]
+    WATCHDOG["Auto-Close Watchdog\n5s Interval"]
 
     HA -->|open_action| SOR
     HA -->|close_action| SCR
     HA -->|stop_action| SAM
-    WB --> HIP
-    HIP -->|cfg_wall_open| SOR
-    HIP -->|cfg_wall_close| SCR
-    HIP -->|cfg_estop| SAM
+    WB -->|sofort bei Änderung| SOR
+    WB --> SCR
+    ES --> EST --> SAM
 
     SOR --> SMO
     SCR --> SMC
-    SMO -->|dual_relay| LMO
-    SMO -->|impulse| IMP
-    SMC -->|dual_relay| LMC
-    SMC -->|impulse| IMP
-    IMP --> LMO
-    IMP --> LMC
-    LMO -->|io_routing routes| PHY
-    LMC -->|io_routing routes| PHY
+    SMO --> DRV
+    SMC --> DRV
+    DRV --> LM
+    LM --> PHY
 
-    INTERVAL -->|liest| PHYIN
-    INTERVAL -->|publish_state alle 250ms| VLS
-    VLS -->|wait_until in Sequenzen| SOR
-    VLS -->|wait_until in Sequenzen| SCR
+    PHYIN -->|folgt jeder Änderung| LIM
+    LIM -->|direkte Reads in Sequenzen,\nWatchdog und Cover| SOR
+    LIM --> SCR
 
     WATCHDOG -->|unsafe + OPEN| SCR
 ```
@@ -84,19 +82,19 @@ flowchart TD
     OPEN_Q{"status == OPEN?"}
     ABORT_O(["ABORT\nalready open"])
     U1{"cfg_unsafe_action ==\nprevent_open oder\nprevent_and_close?"}
-    U2{"any unsafe_input\n1..4 armed?"}
+    U2{"any unsafe_input\n1..4 armed?\n(nicht verdrahtet: nie)"}
     ABORT_U(["ABORT\nalarm = ERROR: Unsafe Condition!\nstatus = vorheriger Status"])
-    SG{"H1: limit ODER\ntravel_time > 0?"}
+    SG{"H1: Endschalter verdrahtet\nODER travel_time > 0?"}
     ABORT_SG(["ABORT\nalarm = ERROR: No Limit + No Travel Time!\nstatus = vorheriger Status"])
-    SG2{"roof_mode != single:\nH2: limit ODER\ntravel_time > 0?"}
+    SG2{"roof_mode != single:\nH2: Endschalter verdrahtet\nODER travel_time > 0?"}
     ABORT_SG2(["ABORT\nalarm = ERROR: No Limit H2 + No Travel Time!\nstatus = vorheriger Status"])
     S3["STEP 3: Warnsirene\n(wenn cfg_enable_siren=ON)\ndelay warning_delay s\n→ 0s = sofortiger Pass-through"]
-    S4["STEP 4\nroof_moving = true\neval_limit_open_h1\neval_limit_open_h2"]
+    S4["STEP 4\nroof_moving = true"]
     S5["STEP 5: start_motors_open\nstatus = Opening..."]
     S6["STEP 6: wait_until\nH1-limit UND H2-limit erreicht\n(single: nur H1)\noder Timeout"]
     S7["STEP 7: Stop\nmotor_open/open_2 OFF\npower_h1/h2 OFF"]
     E1{"Keine Limits\nkonfiguriert?"}
-    E2{"combined_limit_open\n== true?"}
+    E2{"Endschalter offen\n(roro_limit_open_h1/h2)\n== true?"}
     OK(["status = OPEN\nposition = 1.0"])
     ERR(["alarm = ERROR: Limit Not Reached!\nstatus = STOPPED"])
 
@@ -157,12 +155,12 @@ flowchart TD
     ABORT_MP(["ABORT\nalarm = ERROR: Mount Not Parked!\nstatus = vorheriger Status"])
     SG["STEP 2: Safety Guard\n(identisch zu OPEN\nbut für close limits/travel_time)"]
     S3["STEP 3: Warnsirene\n(identisch zu OPEN)"]
-    S4["STEP 4\nroof_moving = true\neval_limit_close_h1\neval_limit_close_h2"]
+    S4["STEP 4\nroof_moving = true"]
     S5["STEP 5: start_motors_close\nstatus = Closing..."]
     S6["STEP 6: wait_until\nH1-limit UND H2-limit erreicht\noder Timeout"]
     S7["STEP 7: Stop\nmotor_close/close_2 OFF\npower_h1/h2 OFF"]
     E1{"Keine Limits\nkonfiguriert?"}
-    E2{"combined_limit_close\n== true?"}
+    E2{"Endschalter zu\n(roro_limit_close_h1/h2)\n== true?"}
     OK(["status = CLOSED\nposition = 0.0"])
     ERR(["alarm = ERROR: Limit Not Reached!\nstatus = STOPPED"])
 
@@ -209,38 +207,39 @@ weiter und schaltete die zweite Hälfte an).
 ```mermaid
 flowchart TD
     START(["start_motors_open"])
-    CM{"drive?"}
+    CM{"drive (Modul)?"}
     DR_H1["logical_power_h1 ON\ndelay: power_on_delay × 1000 ms\nlogical_motor_open ON"]
     IMP_H1["impulse_open_h1 ausführen\nwarte bis abgeschlossen"]
     STAG{"roof_mode ==\ndual_stagger?"}
     DELAY["delay: stagger_delay × 1000 ms"]
     H2CHECK{"roof_mode ==\nsingle?"}
     DONE1(["fertig\n(H2 übersprungen)"])
-    CM2{"drive?"}
+    CM2{"drive (Modul)?"}
     DR_H2["logical_power_h2 ON\ndelay: power_on_delay × 1000 ms\nlogical_motor_open_2 ON"]
     IMP_H2["impulse_open_h2 ausführen\nwarte bis abgeschlossen"]
     DONE2(["fertig"])
 
     START --> CM
-    CM -->|dual_relay| DR_H1
-    CM -->|single_impulse\ndual_impulse| IMP_H1
+    CM -->|relay| DR_H1
+    CM -->|impulse| IMP_H1
     DR_H1 --> STAG
     IMP_H1 --> STAG
     STAG -->|ja| DELAY --> H2CHECK
     STAG -->|nein| H2CHECK
     H2CHECK -->|ja| DONE1
     H2CHECK -->|nein: dual_sync / dual_stagger| CM2
-    CM2 -->|dual_relay| DR_H2
-    CM2 -->|single_impulse\ndual_impulse| IMP_H2
+    CM2 -->|relay| DR_H2
+    CM2 -->|impulse| IMP_H2
     DR_H2 --> DONE2
     IMP_H2 --> DONE2
 ```
 
 > `start_motors_close` ist identisch, aber mit `logical_motor_close` / `impulse_close_h1/h2`.
+> Auf das Power-Relais wird nur bei einer Hälfte gewartet, bei der `relay_power_hN` verdrahtet ist (`roro_has_power_hN`).
 
 ---
 
-## 5. Motor-Modus: `dual_relay` (H-Brücke)
+## 5. Antrieb `relay` (H-Brücke)
 
 Motor bleibt EIN bis Schritt 7 der Hauptsequenz ihn abschaltet.
 `power_relay` = optionales Schütz/Spannungsversorgung vor den Richtungsrelais.
@@ -268,7 +267,7 @@ sequenceDiagram
 
 ---
 
-## 6. Motor-Modus: `single_impulse` / `dual_impulse`
+## 6. Antrieb `impulse` (Pulse-Paar und Toggle)
 
 Motor erhält nur einen kurzen Impuls. Der Motor läuft danach per eigenem Mechanismus
 (Garagentor-Steuerung) und stoppt selbst am Endanschlag.
@@ -296,14 +295,14 @@ sequenceDiagram
     Note over Seq: Danach: STEP 6 wartet auf Limit-Schalter
 ```
 
-**Unterschied `single_impulse` vs. `dual_impulse`:**
+**Pulse-Paar vs. Toggle:**
 
-| Mode | `logical_motor_open` | `logical_motor_close` |
+| Verdrahtung | `logical_motor_open` | `logical_motor_close` |
 |---|---|---|
-| `single_impulse` | → gleicher `phys_relay_X` (Toggle-Taste) | → gleicher `phys_relay_X` (Toggle-Taste) |
-| `dual_impulse` | → eigener `phys_relay_X` (Open-Taste) | → eigener `phys_relay_Y` (Close-Taste) |
+| Toggle: `relay_open_hN == relay_close_hN` | → gleiches `phys_relay_X` (Toggle-Taste) | → gleiches `phys_relay_X` (Toggle-Taste) |
+| Paar: `relay_open_hN != relay_close_hN` | → eigenes `phys_relay_X` (Open-Taste) | → eigenes `phys_relay_Y` (Close-Taste) |
 
-Die Logik selbst unterscheidet nicht zwischen den beiden Impulse-Modi — das ist reine I/O-Zuordnung via `cfg_motor_open` / `cfg_motor_close`.
+Die Logik selbst unterscheidet nicht zwischen beiden: es ist reine Verdrahtung in `roro-config.yaml`. Ein Toggle ist nur mit `drive: impulse` erlaubt (sonst bricht `checks.yaml` ab).
 
 ---
 
@@ -335,19 +334,22 @@ flowchart LR
 
 ---
 
-## 8. Limit-Auswertung (`eval_limit_open/close_h1/h2`)
+## 8. Limit-Auswertung (`roro_limit_open_h1` usw.)
 
-Läuft in STEP 4 (vor Motor-Start), STEP 8 (nach Motor-Stop) und kontinuierlich im 250ms-Interval.
+Kein Polling und keine zwischengespeicherten Werte: Die Limit-Sensoren (`logical_limit_*`) sind `copy`-Sensoren der
+Eingänge und folgen jeder Änderung sofort (bei `nc_inputs` invertiert). Wer den Zustand braucht (Sequenzen STEP 6
+und 8, Cover-Lambda, Stopp-Impuls), rechnet ihn mit den Funktionen aus `roro_limits.h` direkt aus den Sensor-Werten
+aus, also immer mit dem aktuellen Stand.
 
 ```mermaid
 flowchart LR
     P["logical_limit_open\n(primary)"]
     A["logical_limit_open_aux\n(aux)"]
     LOGIC{"limit_logic_open"}
-    OUT1["combined_limit_open\n= primary"]
-    OUT2["combined_limit_open\n= aux"]
-    OUT3["combined_limit_open\n= primary OR aux"]
-    OUT4["combined_limit_open\n= primary AND aux"]
+    OUT1["Endschalter offen\n= primary"]
+    OUT2["Endschalter offen\n= aux"]
+    OUT3["Endschalter offen\n= primary OR aux"]
+    OUT4["Endschalter offen\n= primary AND aux"]
 
     P --> LOGIC
     A --> LOGIC
@@ -357,39 +359,46 @@ flowchart LR
     LOGIC -->|and| OUT4
 ```
 
-> Gleiches Prinzip für `eval_limit_close_h1/h2` und alle H2-Varianten.
-> Die Wait-Condition in Step 6 und das 250-ms-Interval verwenden dieselbe Funktion `roro_limit()`
-> (`esphome-roro/core/roro_limits.h`), die Wait-Condition mit direkten Sensor-Reads statt Globals.
+> Gleiches Prinzip für `roro_limit_close_h1` und alle H2-Varianten, alle über `roro_limit()`
+> (`esphome-roro/core/roro_limits.h`).
 >
-> **Nicht zugeordnete Schalter zählen nicht mit:** Ist der Aux-Schalter `none`, entscheidet allein der primäre
-> Schalter (egal welche Logik); ist der primäre `none` und nur der Aux zugeordnet, entscheidet der Aux. Erst wenn
-> beide zugeordnet sind, gilt die Logik `primary`/`aux`/`or`/`and`.
+> **Nicht verdrahtete Schalter zählen nicht mit:** Ist der Aux-Schalter `none`, entscheidet allein der primäre
+> Schalter (egal welche Logik); ist der primäre `none` und nur der Aux verdrahtet, entscheidet der Aux. Erst wenn
+> beide verdrahtet sind, gilt die Logik `primary`/`aux`/`or`/`and`. Ein nicht verdrahteter Schalter ist ein
+> Platzhalter, der nie "am Limit" meldet.
 
 ---
 
-## 9. Unsafe Input: Arm/Cooldown Zustandsautomat
+## 9. Unsafe Input: Arm/Cooldown
 
-Wird im 250ms-Interval für jeden der 4 Unsafe-Inputs separat ausgeführt.
-`raw` = aktueller Eingangszustand (nach NC-Inversion).
+Jeder verdrahtete Unsafe-Eingang (`input_unsafe_N`) ist ein `copy`-Sensor mit zwei Filtern; der Sensor
+`Unsafe Input N` zeigt den **scharfen** Zustand. `raw` = Eingang nach NC-Inversion.
+
+* `delayed_on` = `Unsafe N Arm Delay`: `raw` muss so lange **ununterbrochen** aktiv sein, bevor der Sensor `true` wird.
+  Fällt `raw` vorher weg, beginnt die Zeit von vorn.
+* `delayed_off` = `Unsafe N Cooldown`: nach dem Wegfall von `raw` bleibt der Sensor so lange `true`; kehrt `raw` zurück,
+  beginnt die Zeit von vorn.
 
 ```mermaid
 stateDiagram-v2
     [*] --> UNARMED
 
-    UNARMED --> UNARMED : raw = false\narm_timer = 0
-    UNARMED --> ARMING : raw = true\narm_timer += 0.25 s
+    UNARMED --> UNARMED : raw = false
+    UNARMED --> ARMING : raw = true\nTimer arm_delay startet
 
-    ARMING --> ARMING : raw = true\narm_timer < arm_delay\n(arm_timer += 0.25 s)
-    ARMING --> UNARMED : raw = false\narm_timer = 0
-    ARMING --> ARMED : arm_timer >= arm_delay\nsensor = true\ncooldown_timer = 0
+    ARMING --> UNARMED : raw = false\nTimer verworfen
+    ARMING --> ARMED : arm_delay abgelaufen\nsensor = true
 
-    ARMED --> ARMED : raw = true\ncooldown_timer = 0
-    ARMED --> COOLING : raw = false\ncooldown_timer += 0.25 s
+    ARMED --> ARMED : raw = true
+    ARMED --> COOLING : raw = false\nTimer cooldown startet
 
-    COOLING --> ARMED : raw = true\ncooldown_timer = 0
-    COOLING --> COOLING : raw = false\ncooldown_timer < cooldown_delay\n(cooldown_timer += 0.25 s)
-    COOLING --> UNARMED : cooldown_timer >= cooldown_delay\nsensor = false\narm_timer = 0
+    COOLING --> ARMED : raw = true\nTimer verworfen
+    COOLING --> UNARMED : cooldown abgelaufen\nsensor = false
 ```
+
+> Die Delays sind Betriebswerte und werden bei jedem Signalwechsel neu gelesen. Nach dem Booten meldet der Sensor sofort
+> `false` ("nicht scharf") statt "unbekannt"; ein Signal, das schon beim Booten aktiv ist, wird nach der Arm-Zeit scharf.
+> Ein nicht verdrahteter Eingang ist ein Platzhalter, der nie scharf wird.
 
 ---
 
@@ -422,47 +431,46 @@ flowchart TD
 
 ---
 
-## 11. E-STOP Flow
+## 11. E-STOP Flow und Wandtaster
+
+E-STOP und Wandtaster sind `copy`-Sensoren ihrer Eingänge (bei `nc_inputs` invertiert, "aktiv" heißt also immer
+"betätigt"). Sie reagieren sofort auf den Wechsel in den aktiven Zustand (`on_press`), nicht erst nach einem
+Polling-Takt.
 
 ```mermaid
 flowchart TD
-    INPUT(["phys_input_N\non_state (raw)"])
-    HIP["handle_input_change N, raw\n(io_routing.yaml)"]
-    ACT{"raw XOR NC-Schalter\n(Input N - Normally Closed)\n= aktiv?"}
-    NOACT(["nicht aktiv: kein Effekt\n(Taster losgelassen /\nNC-Schleife geschlossen)"])
-    ES{"cfg_estop ==\nphys_input_N?"}
-    WB{"cfg_wall_open oder\nwall_close == phys_input_N?"}
+    ESIN(["logical_estop\nwird aktiv\n(auch beim Booten)"])
+    WBIN(["Wandtaster wird aktiv\n(nur im Betrieb, nicht beim Booten)"])
     WBO(["sequence_open_roof\nauslösen"])
     WBC(["sequence_close_roof\nauslösen"])
-    IGN(["kein Effekt"])
-    ESTOP_ACT["estop_locked = true\nstop_all_motors\nalarm = E-STOP ACTIVE\nstatus = STOPPED"]
+    ESTOP_ACT["estop_triggered:\nestop_locked = true\nstop_all_motors\nalarm = E-STOP ACTIVE\nstatus = STOPPED"]
     LOCKED["Alle weiteren Open/Close-Anfragen\nblockiert (PRE-STEP-Check)"]
     RESET{"Reset E-STOP\nButton gedrückt?"}
-    FREE{"E-STOP-Eingang\nnoch aktiv?\n(estop_input_active,\n250-ms-Abfrage)"}
+    FREE{"E-STOP-Eingang\nnoch aktiv?\n(logical_estop.state)"}
     REFUSED(["Reset abgelehnt\nalarm = E-STOP ACTIVE:\nrelease the E-STOP first"])
     CLEARED(["estop_locked = false\nstatus = STOPPED\nNeuer Open/Close möglich"])
 
-    INPUT --> HIP
-    HIP --> ACT
-    ACT -->|nein| NOACT
-    ACT -->|ja| ES
-    ES -->|ja| ESTOP_ACT
-    ES -->|nein| WB
-    WB -->|wall_open| WBO
-    WB -->|wall_close| WBC
-    WB -->|nein| IGN
+    ESIN --> ESTOP_ACT
     ESTOP_ACT --> LOCKED
     LOCKED --> RESET
     RESET --> FREE
     FREE -->|ja| REFUSED
     FREE -->|nein| CLEARED
+    WBIN -->|wall_open| WBO
+    WBIN -->|wall_close| WBC
 ```
 
-> **NC-Verdrahtung:** Mit "Input N - Normally Closed" gilt der Eingang als betätigt, wenn die Schleife **öffnet**
-> (Taster gedrückt, Drahtbruch oder beim Booten bereits offene Schleife). Ausgewertet wird der Wechsel in den
-> aktiven Zustand; die Entprellung (`delayed_on`) wirkt nur beim Einschalten des rohen Eingangs, das Öffnen einer
-> NC-Schleife wird also sofort erkannt. Nach dem Stopp folgt der Status wieder den Endschaltern (Abschnitt 13), der
-> Grund bleibt im Alarm (`E-STOP ACTIVE`), bis eine Sequenz ihn löscht.
+> **NC-Verdrahtung:** Steht der Eingang in `nc_inputs`, gilt er als betätigt, wenn die Schleife **öffnet**
+> (Taster gedrückt, Drahtbruch oder beim Booten bereits offene Schleife). Die Entprellung (`delayed_on`) wirkt nur beim
+> Einschalten des rohen Eingangs, das Öffnen einer NC-Schleife wird also sofort erkannt. Nach dem Stopp folgt der
+> Status wieder den Endschaltern (Abschnitt 13), der Grund bleibt im Alarm (`E-STOP ACTIVE`), bis eine Sequenz ihn löscht.
+>
+> **Erster Zustand nach dem Booten:** Die Eingänge (`phys_input_N`) melden ihren ersten Zustand wie jede spätere Änderung
+> (`trigger_on_initial_state`), sonst würde ein Dach, das beim Booten auf dem Endschalter steht, nicht erkannt. Beim
+> E-STOP ist das gewollt: ein beim Booten betätigter E-STOP sperrt die Steuerung sofort. Ein beim Booten gehaltener
+> Wandtaster löst dagegen nichts aus.
+>
+> **Nicht verdrahteter E-STOP:** ein Platzhalter, der nie aktiv wird (der Reset-Button bleibt vorhanden).
 
 ---
 
@@ -522,12 +530,12 @@ flowchart TD
     START(["Cover Lambda\nkontinuierlich"])
     MOVING{"status == Opening..\nClosing..\nWarning..\nPre-Check..?"}
     SKIP(["return {} — keine Änderung\nSequenz-publish_state ist Source of Truth"])
-    LIM_C{"combined_limit_close H1\n(dual: UND H2) == true?"}
+    LIM_C{"Endschalter zu H1\n(dual: UND H2) == true?"}
     POS0(["position = CLOSED = 0.0\nstatus = CLOSED (falls anders)"])
-    LIM_O{"combined_limit_open H1\n(dual: UND H2) == true?"}
+    LIM_O{"Endschalter offen H1\n(dual: UND H2) == true?"}
     POS1(["position = OPEN = 1.0\nstatus = OPEN (falls anders)"])
-    NOLIM_C{"Keine Close-Limits\nkonfiguriert UND\nstatus == CLOSED?"}
-    NOLIM_O{"Keine Open-Limits\nkonfiguriert UND\nstatus == OPEN?"}
+    NOLIM_C{"Keine Close-Limits\nverdrahtet UND\nstatus == CLOSED?"}
+    NOLIM_O{"Keine Open-Limits\nverdrahtet UND\nstatus == OPEN?"}
     DRIFT{"Drift-Erkennung:\nStatus war OPEN/CLOSED\naber kein Limit aktiv"}
     WARN1(["alarm = WARNING: Roof drifted from OPEN limit!\nstatus = INTERMEDIATE\nposition = 0.5"])
     WARN2(["alarm = WARNING: Roof drifted from CLOSE limit!\nstatus = INTERMEDIATE\nposition = 0.5"])
@@ -555,9 +563,9 @@ flowchart TD
 > Override-Buttons ("Mark Roof as OPEN/CLOSED") wirken deshalb nur ohne Endschalter. Ohne Endschalter lässt sich der
 > Zustand nach einem Neustart nicht ermitteln (Status "INTERMEDIATE"), dann entscheidet `cfg_unknown_policy`.
 >
-> **Beruhigungszeit:** Die Endschalter werden nur alle 250 ms abgefragt und zeigen direkt nach einem Stopp noch die
-> alte Position. Deshalb wertet das Lambda 600 ms nach jedem `stop_all_motors` (und in den ersten 600 ms nach dem
-> Booten) weder den Status noch eine Drift aus. Ein Drift-Hinweis ersetzt außerdem nie den Alarm `E-STOP ACTIVE`.
+> **Keine Beruhigungszeit mehr:** Die Endschalter folgen den Eingängen sofort, nach einem Stopp ist der Stand also nicht
+> veraltet. Beim Booten kann der Status kurz auf `INTERMEDIATE` stehen, bis die Eingänge ihren ersten Zustand gemeldet
+> haben, und folgt dann den Endschaltern. Ein Drift-Hinweis ersetzt nie den Alarm `E-STOP ACTIVE`.
 >
 > **"STOPPED" ist nur ein Übergangsstatus:** Steht das Dach nach einem Stopp nicht auf einem Endschalter, macht das
 > Lambda sofort "INTERMEDIATE" daraus; steht es auf einem, den passenden Endstatus.
@@ -566,14 +574,13 @@ flowchart TD
 
 ## Konfigurationsmatrix: Unterstützte Kombinationen
 
+`roof_mode` und `drive` stehen in `roro-config.yaml`; das Relais-Paar (Toggle oder Paar) ergibt sich aus der Verdrahtung.
+
 | `roof_mode` | `drive` | H1 Relais | H2 Relais | Impulse | Power Relay |
 |---|---|---|---|---|---|
-| single | dual_relay | open + close | — | — | optional |
-| single | single_impulse | toggle (open=close) | — | ja | optional |
-| single | dual_impulse | open + close | — | ja | optional |
-| dual_sync | dual_relay | open + close | open_2 + close_2 | — | optional ×2 |
-| dual_sync | single_impulse | toggle (open=close) | toggle (open_2=close_2) | ja | optional ×2 |
-| dual_sync | dual_impulse | open + close | open_2 + close_2 | ja | optional ×2 |
-| dual_stagger | dual_relay | open + close | open_2 + close_2 | — | optional ×2 |
-| dual_stagger | single_impulse | toggle | toggle | ja | optional ×2 |
-| dual_stagger | dual_impulse | open + close | open_2 + close_2 | ja | optional ×2 |
+| single | relay | open + close | — | — | optional |
+| single | impulse | Toggle (open = close) oder open + close | — | ja | optional |
+| dual_sync | relay | open + close | open_2 + close_2 | — | optional (je Hälfte oder gemeinsam) |
+| dual_sync | impulse | Toggle oder open + close | Toggle oder open_2 + close_2 | ja | optional (je Hälfte oder gemeinsam) |
+| dual_stagger | relay | open + close | open_2 + close_2 | — | optional (je Hälfte oder gemeinsam) |
+| dual_stagger | impulse | Toggle oder open + close | Toggle oder open_2 + close_2 | ja | optional (je Hälfte oder gemeinsam) |

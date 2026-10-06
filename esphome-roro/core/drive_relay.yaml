@@ -12,7 +12,7 @@ script:
     mode: single
     then:
       - switch.turn_on: logical_power_h1
-      - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+      - delay: !lambda 'return roro_has_power_h1 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_on: logical_motor_open
       - delay: !lambda 'return roro_stagger ? (uint32_t)(id(cfg_stagger_delay).state * 1000) : 0;'
       - if:
@@ -20,7 +20,7 @@ script:
             lambda: 'return !roro_single;'
           then:
             - switch.turn_on: logical_power_h2
-            - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+            - delay: !lambda 'return roro_has_power_h2 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
             - switch.turn_on: logical_motor_open_2
 
   # -------------------------------------------------------
@@ -32,7 +32,7 @@ script:
     mode: single
     then:
       - switch.turn_on: logical_power_h1
-      - delay: !lambda 'return (id(cfg_power_relay_h1).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+      - delay: !lambda 'return roro_has_power_h1 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_on: logical_motor_close
       - delay: !lambda 'return roro_stagger ? (uint32_t)(id(cfg_stagger_delay).state * 1000) : 0;'
       - if:
@@ -40,7 +40,7 @@ script:
             lambda: 'return !roro_single;'
           then:
             - switch.turn_on: logical_power_h2
-            - delay: !lambda 'return (id(cfg_power_relay_h2).current_option() != "none") ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+            - delay: !lambda 'return roro_has_power_h2 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
             - switch.turn_on: logical_motor_close_2
 
   # -------------------------------------------------------

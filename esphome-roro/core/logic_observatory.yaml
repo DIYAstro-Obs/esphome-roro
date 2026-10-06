@@ -3,8 +3,10 @@
 # Linear pass-through design: every step always runs,
 # degrades gracefully when features are not configured.
 #
-# Hardware access exclusively via logical_* virtual interface.
-# Configuration via cfg_* entities (config_common + io_routing).
+# Hardware access exclusively via the logical_* entities of the slot files (core/slots/): relays are
+# switches, inputs are binary sensors that follow the input as it changes. What is wired is a compile-time
+# constant (roro_has_*, core/roro_config.h); an unwired signal is a stand-in that never reports anything.
+# Operating values via cfg_* entities (config_common).
 # =========================================================
 
 # --- 1. STATUS DISPLAY ---
@@ -28,7 +30,7 @@ button:
       # The lock stays while the E-STOP input is still active (button pressed / NC loop open)
       - if:
           condition:
-            lambda: 'return id(estop_input_active);'
+            lambda: 'return id(logical_estop).state;'
           then:
             - lambda: |-
                 ESP_LOGW("estop", "Reset refused: E-STOP input is still active");
@@ -51,20 +53,6 @@ button:
 
 # --- 2. GLOBALS ---
 globals:
-  # Combined limit states (updated by 250ms interval in io_routing AND by eval scripts)
-  - id: combined_limit_open
-    type: bool
-    initial_value: "false"
-  - id: combined_limit_open_2
-    type: bool
-    initial_value: "false"
-  - id: combined_limit_close
-    type: bool
-    initial_value: "false"
-  - id: combined_limit_close_2
-    type: bool
-    initial_value: "false"
-
   # Tracks whether a sequence is actively running (for watchdog coordination)
   - id: roof_moving
     type: bool
@@ -74,13 +62,6 @@ globals:
   - id: estop_locked
     type: bool
     initial_value: "false"
-
-  # Time of the last stop (millis). The limit switches are polled every 250 ms and may still show
-  # the old position right after a stop, so the cover logic waits 600 ms before it derives the
-  # status from them or reports a drift. Also covers the first 600 ms after boot.
-  - id: last_stop_ms
-    type: uint32_t
-    initial_value: "0"
 
   # The roof state (enum RoofState, roro_state.h). The text sensor "Observatory Status" is a view of
   # it: only set_roof_state writes the state, and it publishes the text from it.
@@ -111,62 +92,23 @@ script:
           id(status_observatory).publish_state(roro_state_text(state));
 
   # -------------------------------------------------------
-  # REUSABLE: Evaluate Combined Limit State (Half 1 Open)
+  # E-STOP: called when the E-STOP input becomes active (slots/estop.yaml)
+  # Locks the controller until "Reset E-STOP Lockout" (and a released E-STOP input) and stops everything.
   # -------------------------------------------------------
-  - id: eval_limit_open_h1
-    mode: single
+  - id: estop_triggered
     then:
       - lambda: |-
-          const int logic = roro_limit_logic_open;
-          bool primary = id(logical_limit_open).state;
-          bool aux = id(logical_limit_open_aux).state;
-          id(combined_limit_open) = roro_limit(logic, id(cfg_limit_open).current_option() != "none",
-                                               id(cfg_limit_open_aux).current_option() != "none", primary, aux);
-
-  # -------------------------------------------------------
-  # REUSABLE: Evaluate Combined Limit State (Half 1 Close)
-  # -------------------------------------------------------
-  - id: eval_limit_close_h1
-    mode: single
-    then:
-      - lambda: |-
-          const int logic = roro_limit_logic_close;
-          bool primary = id(logical_limit_close).state;
-          bool aux = id(logical_limit_close_aux).state;
-          id(combined_limit_close) = roro_limit(logic, id(cfg_limit_close).current_option() != "none",
-                                               id(cfg_limit_close_aux).current_option() != "none", primary, aux);
-
-  # -------------------------------------------------------
-  # REUSABLE: Evaluate Combined Limit State (Half 2 Open)
-  # -------------------------------------------------------
-  - id: eval_limit_open_h2
-    mode: single
-    then:
-      - lambda: |-
-          const int logic = roro_limit_logic_open;
-          bool primary = id(logical_limit_open_2).state;
-          bool aux = id(logical_limit_open_aux_2).state;
-          id(combined_limit_open_2) = roro_limit(logic, id(cfg_limit_open_2).current_option() != "none",
-                                               id(cfg_limit_open_aux_2).current_option() != "none", primary, aux);
-
-  # -------------------------------------------------------
-  # REUSABLE: Evaluate Combined Limit State (Half 2 Close)
-  # -------------------------------------------------------
-  - id: eval_limit_close_h2
-    mode: single
-    then:
-      - lambda: |-
-          const int logic = roro_limit_logic_close;
-          bool primary = id(logical_limit_close_2).state;
-          bool aux = id(logical_limit_close_aux_2).state;
-          id(combined_limit_close_2) = roro_limit(logic, id(cfg_limit_close_2).current_option() != "none",
-                                               id(cfg_limit_close_aux_2).current_option() != "none", primary, aux);
+          ESP_LOGW("input", "E-STOP triggered");
+          id(estop_locked) = true;
+          id(stop_all_motors).execute();
+          id(alarm_observatory).publish_state("E-STOP ACTIVE");
+          id(set_roof_state).execute(RS_STOPPED);
 
   # -------------------------------------------------------
   # REUSABLE: Warning Siren Sequence
   # Pass-through behavior:
   #   cfg_enable_siren = off  -> no relay fires, but delay still runs
-  #   cfg_siren = "none"      -> logical_siren routes to nothing
+  #   no siren wired          -> logical_siren is a stand-in that does nothing
   #   cfg_warning_delay = 0   -> delay(0) = instant pass-through
   # -------------------------------------------------------
   - id: sequence_warning_siren
@@ -201,7 +143,6 @@ script:
       - switch.turn_off: logical_siren
       - lambda: |-
           id(roof_moving) = false;
-          id(last_stop_ms) = millis();
           if (id(roof_state) != RS_OPEN && id(roof_state) != RS_CLOSED) {
             id(set_roof_state).execute(RS_STOPPED);
           }
@@ -253,7 +194,7 @@ script:
       # ====================================================
       # STEP 1: UNSAFE CONDITION CHECK (prevent_open)
       # cfg_unsafe_action = "none" -> skip (no prevention).
-      # cfg_unsafe_N = "none" -> unsafe_input_N always false -> passes.
+      # Unsafe input not wired -> its unsafe_input_N stand-in is always false -> passes.
       # Rain, wind, etc. are handled via unsafe inputs — not hardcoded.
       # ====================================================
       - lambda: 'id(state_before_check) = id(roof_state);'
@@ -276,20 +217,16 @@ script:
       # Travel time > 0 always provides a timeout fallback.
       # ====================================================
       - lambda: |-
-          bool has_limit_h1 = (id(cfg_limit_open).current_option() != "none")
-                           || (id(cfg_limit_open_aux).current_option() != "none");
           bool has_travel_h1 = (id(cfg_travel_time_open_h1).state > 0);
-          if (!has_limit_h1 && !has_travel_h1) {
+          if (!roro_has_open_h1 && !has_travel_h1) {
             id(alarm_observatory).publish_state("ERROR: No Limit + No Travel Time!");
             id(set_roof_state).execute(id(state_before_check));
             id(sequence_open_roof).stop();
             return;
           }
           if (!roro_single) {
-            bool has_limit_h2 = (id(cfg_limit_open_2).current_option() != "none")
-                             || (id(cfg_limit_open_aux_2).current_option() != "none");
             bool has_travel_h2 = (id(cfg_travel_time_open_h2).state > 0);
-            if (!has_limit_h2 && !has_travel_h2) {
+            if (!roro_has_open_h2 && !has_travel_h2) {
               id(alarm_observatory).publish_state("ERROR: No Limit H2 + No Travel Time!");
               id(set_roof_state).execute(id(state_before_check));
               id(sequence_open_roof).stop();
@@ -299,7 +236,7 @@ script:
       # ====================================================
       # STEP 3: WARNING SIREN
       # Degrades: cfg_enable_siren=off -> no sound.
-      #           cfg_siren="none" -> routes to nothing.
+      #           no siren wired -> nothing sounds.
       #           cfg_warning_delay=0 -> instant pass-through.
       # ====================================================
       - lambda: 'id(set_roof_state).execute(RS_WARNING);'
@@ -309,11 +246,9 @@ script:
             lambda: 'return !id(sequence_warning_siren).is_running();'
 
       # ====================================================
-      # STEP 4: SET MOVING FLAG + EVALUATE LIMITS
+      # STEP 4: SET MOVING FLAG
       # ====================================================
       - lambda: 'id(roof_moving) = true;'
-      - script.execute: eval_limit_open_h1
-      - script.execute: eval_limit_open_h2
 
       # ====================================================
       # STEP 5: START MOTORS
@@ -340,17 +275,9 @@ script:
       - wait_until:
           condition:
             lambda: |-
-              const int logic = roro_limit_logic_open;
-              bool p1 = id(logical_limit_open).state;
-              bool a1 = id(logical_limit_open_aux).state;
-              bool h1 = roro_limit(logic, id(cfg_limit_open).current_option() != "none",
-                                     id(cfg_limit_open_aux).current_option() != "none", p1, a1);
+              bool h1 = roro_limit_open_h1(id(logical_limit_open).state, id(logical_limit_open_aux).state);
               if (roro_single) return h1;
-              bool p2 = id(logical_limit_open_2).state;
-              bool a2 = id(logical_limit_open_aux_2).state;
-              bool h2 = roro_limit(logic, id(cfg_limit_open_2).current_option() != "none",
-                                     id(cfg_limit_open_aux_2).current_option() != "none", p2, a2);
-              return h1 && h2;
+              return h1 && roro_limit_open_h2(id(logical_limit_open_2).state, id(logical_limit_open_aux_2).state);
           timeout: !lambda |-
             float t_h1 = id(cfg_travel_time_open_h1).state;
             if (roro_single) return (uint32_t)(t_h1 * 1000);
@@ -370,7 +297,7 @@ script:
       - script.execute: drive_finish
       - switch.turn_off: logical_motor_open
       - switch.turn_off: logical_motor_open_2
-      - delay: !lambda 'return ((id(cfg_power_relay_h1).current_option() != "none") || (id(cfg_power_relay_h2).current_option() != "none")) ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+      - delay: !lambda 'return roro_has_power ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_off: logical_power_h1
       - switch.turn_off: logical_power_h2
 
@@ -379,22 +306,14 @@ script:
       # If no limit switch configured: travel time expiry = success.
       # If limit switch configured: must be reached, else real error.
       # ====================================================
-      - script.execute: eval_limit_open_h1
-      - script.execute: eval_limit_open_h2
-
       - lambda: |-
           id(roof_moving) = false;
-          bool has_limit_h1 = (id(cfg_limit_open).current_option() != "none")
-                           || (id(cfg_limit_open_aux).current_option() != "none");
-          bool has_limit_h2 = (id(cfg_limit_open_2).current_option() != "none")
-                           || (id(cfg_limit_open_aux_2).current_option() != "none");
-          bool no_limits = (roro_single) ? !has_limit_h1 : (!has_limit_h1 && !has_limit_h2);
           bool ok;
-          if (no_limits) {
+          if (roro_no_open_limits) {
             ok = true;  // No limits configured: travel time expiry = success
           } else {
-            ok = id(combined_limit_open);
-            if (!roro_single) ok = ok && id(combined_limit_open_2);
+            ok = roro_limit_open_h1(id(logical_limit_open).state, id(logical_limit_open_aux).state);
+            if (!roro_single) ok = ok && roro_limit_open_h2(id(logical_limit_open_2).state, id(logical_limit_open_aux_2).state);
           }
           if (ok) {
             id(set_roof_state).execute(RS_OPEN);
@@ -451,7 +370,7 @@ script:
       # ====================================================
       # STEP 1: MOUNT PARKED CHECK
       # cfg_require_parked = off -> skip (pass-through).
-      # cfg_mount_parked = "none" -> mount_parked = true -> passes.
+      # No mount input wired -> the mount_parked stand-in is always true -> passes.
       # An automatic close (unsafe condition, e.g. rain) ignores the check unless
       # cfg_require_parked_auto_close is on: the weather protection comes first, the alarm says so.
       # ====================================================
@@ -473,20 +392,16 @@ script:
       # STEP 2: SAFETY GUARD — no limit AND no travel time
       # ====================================================
       - lambda: |-
-          bool has_limit_h1 = (id(cfg_limit_close).current_option() != "none")
-                           || (id(cfg_limit_close_aux).current_option() != "none");
           bool has_travel_h1 = (id(cfg_travel_time_close_h1).state > 0);
-          if (!has_limit_h1 && !has_travel_h1) {
+          if (!roro_has_close_h1 && !has_travel_h1) {
             id(alarm_observatory).publish_state("ERROR: No Limit + No Travel Time!");
             id(set_roof_state).execute(id(state_before_check));
             id(sequence_close_roof).stop();
             return;
           }
           if (!roro_single) {
-            bool has_limit_h2 = (id(cfg_limit_close_2).current_option() != "none")
-                             || (id(cfg_limit_close_aux_2).current_option() != "none");
             bool has_travel_h2 = (id(cfg_travel_time_close_h2).state > 0);
-            if (!has_limit_h2 && !has_travel_h2) {
+            if (!roro_has_close_h2 && !has_travel_h2) {
               id(alarm_observatory).publish_state("ERROR: No Limit H2 + No Travel Time!");
               id(set_roof_state).execute(id(state_before_check));
               id(sequence_close_roof).stop();
@@ -503,11 +418,9 @@ script:
             lambda: 'return !id(sequence_warning_siren).is_running();'
 
       # ====================================================
-      # STEP 4: SET MOVING FLAG + EVALUATE LIMITS
+      # STEP 4: SET MOVING FLAG
       # ====================================================
       - lambda: 'id(roof_moving) = true;'
-      - script.execute: eval_limit_close_h1
-      - script.execute: eval_limit_close_h2
 
       # ====================================================
       # STEP 5: START MOTORS
@@ -532,17 +445,9 @@ script:
       - wait_until:
           condition:
             lambda: |-
-              const int logic = roro_limit_logic_close;
-              bool p1 = id(logical_limit_close).state;
-              bool a1 = id(logical_limit_close_aux).state;
-              bool h1 = roro_limit(logic, id(cfg_limit_close).current_option() != "none",
-                                     id(cfg_limit_close_aux).current_option() != "none", p1, a1);
+              bool h1 = roro_limit_close_h1(id(logical_limit_close).state, id(logical_limit_close_aux).state);
               if (roro_single) return h1;
-              bool p2 = id(logical_limit_close_2).state;
-              bool a2 = id(logical_limit_close_aux_2).state;
-              bool h2 = roro_limit(logic, id(cfg_limit_close_2).current_option() != "none",
-                                     id(cfg_limit_close_aux_2).current_option() != "none", p2, a2);
-              return h1 && h2;
+              return h1 && roro_limit_close_h2(id(logical_limit_close_2).state, id(logical_limit_close_aux_2).state);
           timeout: !lambda |-
             float t_h1 = id(cfg_travel_time_close_h1).state;
             if (roro_single) return (uint32_t)(t_h1 * 1000);
@@ -561,7 +466,7 @@ script:
       - script.execute: drive_finish
       - switch.turn_off: logical_motor_close
       - switch.turn_off: logical_motor_close_2
-      - delay: !lambda 'return ((id(cfg_power_relay_h1).current_option() != "none") || (id(cfg_power_relay_h2).current_option() != "none")) ? (uint32_t)(id(cfg_power_relay_delay).state * 1000) : 0;'
+      - delay: !lambda 'return roro_has_power ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_off: logical_power_h1
       - switch.turn_off: logical_power_h2
 
@@ -570,22 +475,14 @@ script:
       # If no limit switch configured: travel time expiry = success.
       # If limit switch configured: must be reached, else real error.
       # ====================================================
-      - script.execute: eval_limit_close_h1
-      - script.execute: eval_limit_close_h2
-
       - lambda: |-
           id(roof_moving) = false;
-          bool has_limit_h1 = (id(cfg_limit_close).current_option() != "none")
-                           || (id(cfg_limit_close_aux).current_option() != "none");
-          bool has_limit_h2 = (id(cfg_limit_close_2).current_option() != "none")
-                           || (id(cfg_limit_close_aux_2).current_option() != "none");
-          bool no_limits = (roro_single) ? !has_limit_h1 : (!has_limit_h1 && !has_limit_h2);
           bool ok;
-          if (no_limits) {
+          if (roro_no_close_limits) {
             ok = true;  // No limits configured: travel time expiry = success
           } else {
-            ok = id(combined_limit_close);
-            if (!roro_single) ok = ok && id(combined_limit_close_2);
+            ok = roro_limit_close_h1(id(logical_limit_close).state, id(logical_limit_close_aux).state);
+            if (!roro_single) ok = ok && roro_limit_close_h2(id(logical_limit_close_2).state, id(logical_limit_close_aux_2).state);
           }
           if (ok) {
             id(set_roof_state).execute(RS_CLOSED);
@@ -661,11 +558,6 @@ cover:
       if (roro_state_is_sequence(st)) {
         return {};
       }
-      // Right after a stop (and at boot) the polled limit switches may lag behind the roof.
-      if ((uint32_t)(millis() - id(last_stop_ms)) < 600) {
-        return {};
-      }
-
       float current_pos = id(cover_observatory_roof).position;
       float next_pos = 0.5f;
 
@@ -673,9 +565,12 @@ cover:
       // In the dual modes both halves have to be at the limit (like at the end of a sequence).
       // The status follows the hardware: after a reboot (status still empty), after a stop,
       // after an aborted sequence or after the roof was moved by hand.
+      // The limit sensors follow the inputs as they change, so these values are always current.
       const bool single = roro_single;
-      bool all_closed = id(combined_limit_close) && (single || id(combined_limit_close_2));
-      bool all_open = id(combined_limit_open) && (single || id(combined_limit_open_2));
+      bool all_closed = roro_limit_close_h1(id(logical_limit_close).state, id(logical_limit_close_aux).state) &&
+                        (single || roro_limit_close_h2(id(logical_limit_close_2).state, id(logical_limit_close_aux_2).state));
+      bool all_open = roro_limit_open_h1(id(logical_limit_open).state, id(logical_limit_open_aux).state) &&
+                      (single || roro_limit_open_h2(id(logical_limit_open_2).state, id(logical_limit_open_aux_2).state));
       if (all_closed) {
         next_pos = COVER_CLOSED;
         if (st != RS_CLOSED) id(set_roof_state).execute(RS_CLOSED);
@@ -683,18 +578,9 @@ cover:
         next_pos = COVER_OPEN;
         if (st != RS_OPEN) id(set_roof_state).execute(RS_OPEN);
       } else {
-        // 2. Logic check: Are hardware limits even configured?
-        bool h1_c_none = id(cfg_limit_close).current_option() == "none" && id(cfg_limit_close_aux).current_option() == "none";
-        bool h1_o_none = id(cfg_limit_open).current_option() == "none" && id(cfg_limit_open_aux).current_option() == "none";
-        bool h2_c_none = id(cfg_limit_close_2).current_option() == "none" && id(cfg_limit_close_aux_2).current_option() == "none";
-        bool h2_o_none = id(cfg_limit_open_2).current_option() == "none" && id(cfg_limit_open_aux_2).current_option() == "none";
-
-        bool no_close_limits = (roro_single) ? h1_c_none : (h1_c_none && h2_c_none);
-        bool no_open_limits  = (roro_single) ? h1_o_none : (h1_o_none && h2_o_none);
-
-        // 3. Fallback to text status ONLY IF no hardware limits are configured for that direction
-        if (st == RS_CLOSED && no_close_limits) next_pos = COVER_CLOSED;
-        else if (st == RS_OPEN && no_open_limits) next_pos = COVER_OPEN;
+        // 2./3. Fallback to the status ONLY IF no hardware limits are wired for that direction
+        if (st == RS_CLOSED && roro_no_close_limits) next_pos = COVER_CLOSED;
+        else if (st == RS_OPEN && roro_no_open_limits) next_pos = COVER_OPEN;
       }
 
       // 4. Advanced Drift Diagnostics

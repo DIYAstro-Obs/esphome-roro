@@ -1,6 +1,6 @@
-"""Impulse drives (garage door style): dual_impulse = two relays (open / close pulse), single_impulse =
-one relay that toggles. The firmware itself does not tell the two apart: both use the impulse
-scripts, and single_impulse only means that the user maps open and close to the same relay.
+"""Impulse drives (garage door style): pair = two relays (open / close pulse), toggle =
+one relay that toggles. The firmware itself does not tell the two apart: both are `drive: impulse`,
+and toggle only means that open and close are wired to the same relay in roro-config.yaml.
 
 The simulated drive keeps running after a pulse until it reaches a limit or gets another pulse
 (see tests/sim/build_sim.py). Open/close and the start timing for all drives are in test_roof_motion.py.
@@ -13,13 +13,8 @@ from profiles import Profile, apply_profile
 
 pytestmark = pytest.mark.slow
 
-IMPULSE_DRIVES = ["dual_impulse", "single_impulse"]
-SINGLE_IMPULSE = Profile("single-single_impulse", "single", "single_impulse")
-DUAL_IMPULSE = Profile("single-dual_impulse", "single", "dual_impulse")
-
-
-def all_relays_off(r) -> bool:
-    return not any(r.relay(n) for n in range(8))
+IMPULSE_DRIVES = ["pair", "toggle"]
+PAIR = Profile("single-pair", "single", "pair")
 
 
 def single(drive: str) -> Profile:
@@ -62,7 +57,7 @@ async def test_power_relay_comes_first_and_goes_after_the_pulse(roro, drive):
 
 
 async def test_toggle_drive_uses_one_relay_per_half(roro):
-    profile = Profile("dual_sync-single_impulse", "dual_sync", "single_impulse")
+    profile = Profile("dual_sync-toggle", "dual_sync", "toggle")
     await apply_profile(roro, profile)
 
     roro.cover_open()
@@ -77,7 +72,7 @@ async def test_toggle_drive_uses_one_relay_per_half(roro):
 
 
 async def test_pulse_pair_uses_one_relay_per_direction(roro):
-    await apply_profile(roro, DUAL_IMPULSE)
+    await apply_profile(roro, PAIR)
 
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
@@ -103,7 +98,7 @@ async def test_jammed_impulse_roof_is_reported(roro, drive):
     await roro.wait_for(
         "text_sensor", "Observatory Status", lambda v: v in ("STOPPED", "INTERMEDIATE"), 5, "stopped"
     )
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
 
 async def start_opening(roro, profile, settle=1.0):
@@ -114,7 +109,7 @@ async def start_opening(roro, profile, settle=1.0):
     await roro.settle(settle)  # the roof is now on its way
 
 
-@pytest.mark.parametrize("drive", ["dual_relay", "dual_impulse", "single_impulse"])
+@pytest.mark.parametrize("drive", ["relay", "pair", "toggle"])
 async def test_closing_while_the_roof_is_opening_reverses_it(roro, drive):
     """Impulse drives are stopped first (pulse), then the close sequence starts the other way:
     a toggle drive would only stop on the start pulse, a pair drive would run on during the warning time."""
@@ -128,7 +123,7 @@ async def test_closing_while_the_roof_is_opening_reverses_it(roro, drive):
     await roro.wait_status("CLOSED", timeout=25)
     await roro.settle(0.3)
     assert roro.position(1) == pytest.approx(0.0, abs=0.02)
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
     if profile.impulse:
         # after the close request: one stop pulse (relay of the running direction) and one start
@@ -155,7 +150,7 @@ async def test_stop_halts_an_impulse_drive(roro, drive, how):
     await roro.settle(3.0)  # a stopped roof does not move on
     assert roro.position(1) == pytest.approx(stopped_at, abs=0.02)
     assert 0.0 < roro.position(1) < 0.99
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
     # the stop is one pulse on the relay of the running direction (open relay), power relay around it
     assert len(roro.pulses(f"Hardware Relay {profile.open_relay(1)}", after=t0)) == 1
     assert len(roro.pulses("Hardware Relay 4", after=t0)) == 1

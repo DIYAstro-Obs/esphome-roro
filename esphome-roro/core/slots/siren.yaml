@@ -1,0 +1,16 @@
+# =========================================================
+# SLOT: warning siren / horn on a relay
+# Included with: relay
+# =========================================================
+switch:
+  - platform: template
+    id: logical_siren
+    name: "Siren-Horn"
+    icon: "mdi:bullhorn"
+    internal: true
+    turn_on_action:
+      - switch.turn_on: phys_relay_${relay}
+      - lambda: 'ESP_LOGI("roof", "Siren ON");'
+    turn_off_action:
+      - switch.turn_off: phys_relay_${relay}
+      - lambda: 'ESP_LOGI("roof", "Siren OFF");'

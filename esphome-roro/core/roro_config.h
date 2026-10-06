@@ -2,9 +2,13 @@
 
 // Compile-time configuration of the roof. The RORO_* macros are build flags generated from
 // esphome-roro/config/roro-config.yaml by esphome-roro/core/boot.yaml.
-#if !defined(RORO_ROOF_MODE) || !defined(RORO_LIMIT_LOGIC_OPEN) || !defined(RORO_LIMIT_LOGIC_CLOSE)
+#if !defined(RORO_ROOF_MODE) || !defined(RORO_LIMIT_LOGIC_OPEN) || !defined(RORO_LIMIT_LOGIC_CLOSE) || \
+    !defined(RORO_HAS_LIMIT_OPEN_H1) || !defined(RORO_HAS_POWER_H1)
 #error "roro-config: build flags are missing, check esphome-roro/config/roro-config.yaml and core/boot.yaml"
 #endif
+
+#include <cmath>
+#include <cstdint>
 
 enum RoofMode : int { ROOF_SINGLE = 0, ROOF_DUAL_SYNC = 1, ROOF_DUAL_STAGGER = 2 };
 enum LimitLogic : int { LIMIT_PRIMARY = 0, LIMIT_AUX = 1, LIMIT_OR = 2, LIMIT_AND = 3 };
@@ -14,3 +18,35 @@ constexpr bool roro_single = (roro_roof_mode == ROOF_SINGLE);          // one ro
 constexpr bool roro_stagger = (roro_roof_mode == ROOF_DUAL_STAGGER);   // second half starts later
 constexpr int roro_limit_logic_open = RORO_LIMIT_LOGIC_OPEN;
 constexpr int roro_limit_logic_close = RORO_LIMIT_LOGIC_CLOSE;
+
+// Which limit switches are wired (1 = an input is assigned in roro-config.yaml, 0 = none).
+// An unwired switch does not exist as an entity; its stand-in never reports the limit.
+constexpr bool roro_has_limit_open_h1 = RORO_HAS_LIMIT_OPEN_H1;
+constexpr bool roro_has_limit_open_aux_h1 = RORO_HAS_LIMIT_OPEN_AUX_H1;
+constexpr bool roro_has_limit_close_h1 = RORO_HAS_LIMIT_CLOSE_H1;
+constexpr bool roro_has_limit_close_aux_h1 = RORO_HAS_LIMIT_CLOSE_AUX_H1;
+constexpr bool roro_has_limit_open_h2 = RORO_HAS_LIMIT_OPEN_H2;
+constexpr bool roro_has_limit_open_aux_h2 = RORO_HAS_LIMIT_OPEN_AUX_H2;
+constexpr bool roro_has_limit_close_h2 = RORO_HAS_LIMIT_CLOSE_H2;
+constexpr bool roro_has_limit_close_aux_h2 = RORO_HAS_LIMIT_CLOSE_AUX_H2;
+
+// A direction of one half is judged by at least one limit switch.
+constexpr bool roro_has_open_h1 = roro_has_limit_open_h1 || roro_has_limit_open_aux_h1;
+constexpr bool roro_has_close_h1 = roro_has_limit_close_h1 || roro_has_limit_close_aux_h1;
+constexpr bool roro_has_open_h2 = roro_has_limit_open_h2 || roro_has_limit_open_aux_h2;
+constexpr bool roro_has_close_h2 = roro_has_limit_close_h2 || roro_has_limit_close_aux_h2;
+
+// No limit switch at all for a direction (all halves): the travel time decides.
+constexpr bool roro_no_open_limits = roro_single ? !roro_has_open_h1 : (!roro_has_open_h1 && !roro_has_open_h2);
+constexpr bool roro_no_close_limits = roro_single ? !roro_has_close_h1 : (!roro_has_close_h1 && !roro_has_close_h2);
+constexpr bool roro_has_any_limit = !roro_no_open_limits || !roro_no_close_limits;
+
+// Power relays of the drives (an unwired one needs no switch-on delay).
+constexpr bool roro_has_power_h1 = RORO_HAS_POWER_H1;
+constexpr bool roro_has_power_h2 = RORO_HAS_POWER_H2;
+constexpr bool roro_has_power = roro_has_power_h1 || roro_has_power_h2;
+
+// Seconds from a number entity to milliseconds for a delay (a value that is not set yet counts as 0).
+inline uint32_t roro_ms(float seconds) {
+  return (std::isnan(seconds) || seconds <= 0.0f) ? 0 : (uint32_t) (seconds * 1000.0f + 0.5f);
+}

@@ -1,36 +1,24 @@
 """Safety and convenience functions: warning delay and siren, auxiliary switches, unsafe inputs (arming
 delay, cooldown, several channels, all actions), mount parked check and the wall buttons.
 
-Simulated wiring of these tests (see profiles.py): relay 6 = siren, relays 6 and 7 are also used for the
-auxiliary switches; input 4 = E-STOP, 5 = rain (unsafe 1), 6 = mount parked, 7 = wall button open.
+Simulated wiring of these tests (layout "full", see wiring.py): relay 6 = siren, relays 7 and 8 = auxiliary
+switches 1 and 2; input 4 = E-STOP, 5 = rain (unsafe 1), 6 = mount parked, 7 / 11 = wall button open / close,
+8 / 9 / 10 = unsafe 2 / 3 / 4. The wiring is compiled in: a function that is not wired has no entity.
 """
 import time
 
 import pytest
 
-from profiles import Profile, apply_profile
+import wiring
+from profiles import NOLIMITS, SINGLE, SPARSE, apply_profile
 
 pytestmark = pytest.mark.slow
-
-SINGLE = Profile("single", "single")
-
-
-def all_relays_off(r) -> bool:
-    return not any(r.relay(n) for n in range(8))
-
-
-async def free_inputs(roro):
-    """Unmap the E-STOP, mount parked and wall button inputs so inputs 4, 6 and 7 can carry other signals."""
-    await roro.select("E-Stop Input", "none")
-    await roro.select("Mount Parked Input", "none")
-    await roro.select("Wall Button Open Input", "none")
 
 
 # --- warning delay and siren ---------------------------------------------------------------
 @pytest.mark.parametrize("direction", ["open", "close"])
 async def test_the_siren_sounds_during_the_warning_before_the_movement(roro, direction):
     await apply_profile(roro, SINGLE)
-    await roro.select("Siren-Horn Relay", "phys_relay_6")
     await roro.switch("Enable Warning Siren", True)
     await roro.number("Warning Delay", 2)
     if direction == "close":
@@ -59,7 +47,6 @@ async def test_the_siren_sounds_during_the_warning_before_the_movement(roro, dir
 
 async def test_without_the_siren_switch_the_warning_time_runs_silently(roro):
     await apply_profile(roro, SINGLE)
-    await roro.select("Siren-Horn Relay", "phys_relay_6")
     await roro.number("Warning Delay", 2)  # "Enable Warning Siren" stays off
     t0 = time.monotonic()
 
@@ -71,8 +58,8 @@ async def test_without_the_siren_switch_the_warning_time_runs_silently(roro):
 
 
 async def test_the_siren_without_a_relay_only_delays(roro):
-    await apply_profile(roro, SINGLE)
-    await roro.switch("Enable Warning Siren", True)  # no siren relay mapped
+    await apply_profile(roro, SPARSE)
+    await roro.switch("Enable Warning Siren", True)  # no siren relay wired
     await roro.number("Warning Delay", 2)
     t0 = time.monotonic()
 
@@ -96,7 +83,6 @@ async def test_no_warning_time_starts_the_motor_at_once(roro):
 @pytest.mark.parametrize("how", ["estop", "cover_stop"])
 async def test_stopping_during_the_warning_silences_the_siren_and_cancels_the_movement(roro, how):
     await apply_profile(roro, SINGLE)
-    await roro.select("Siren-Horn Relay", "phys_relay_6")
     await roro.switch("Enable Warning Siren", True)
     await roro.number("Warning Delay", 5)
 
@@ -112,36 +98,31 @@ async def test_stopping_during_the_warning_silences_the_siren_and_cancels_the_mo
     await roro.settle(6.0)  # the warning time would have run out meanwhile
     assert roro.first_on("Hardware Relay 0") is None  # the motor never started
     assert roro.position(1) == pytest.approx(0.0, abs=0.02)
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
 
 # --- auxiliary switches ----------------------------------------------------------------------
 async def test_auxiliary_switches_drive_their_relays(roro):
-    await roro.select("Auxiliary Switch 1 - Relay", "phys_relay_6")
-    await roro.select("Auxiliary Switch 2 - Relay", "phys_relay_7")
-
     await roro.switch("Auxiliary Switch 1", True)
-    await roro.wait_for("switch", "Hardware Relay 6", lambda v: v is True, 3, "aux 1 relay on")
-    assert not roro.relay(7)
+    await roro.wait_for("switch", "Hardware Relay 7", lambda v: v is True, 3, "aux 1 relay on")
+    assert not roro.relay(8)
 
     await roro.switch("Auxiliary Switch 2", True)
-    await roro.wait_for("switch", "Hardware Relay 7", lambda v: v is True, 3, "aux 2 relay on")
+    await roro.wait_for("switch", "Hardware Relay 8", lambda v: v is True, 3, "aux 2 relay on")
 
     await roro.switch("Auxiliary Switch 1", False)
-    await roro.wait_for("switch", "Hardware Relay 6", lambda v: v is False, 3, "aux 1 relay off")
-    assert roro.relay(7)  # independent of aux 1
+    await roro.wait_for("switch", "Hardware Relay 7", lambda v: v is False, 3, "aux 1 relay off")
+    assert roro.relay(8)  # independent of aux 1
 
 
-async def test_an_auxiliary_switch_without_a_relay_does_nothing(roro):
-    await roro.switch("Auxiliary Switch 3", True)
-    await roro.settle(0.5)
-    assert all_relays_off(roro)
-    assert roro.value("switch", "Auxiliary Switch 3") is True
+async def test_an_auxiliary_switch_without_a_relay_does_not_exist(roro):
+    assert roro.has("switch", "Auxiliary Switch 1")
+    assert not roro.has("switch", "Auxiliary Switch 3")  # relay_aux_3 is none: no entity
+    assert not roro.has("switch", "Aux Switch 3 - Start ON")
 
 
 async def test_stop_and_estop_leave_auxiliary_switches_alone(roro):
     await apply_profile(roro, SINGLE)
-    await roro.select("Auxiliary Switch 1 - Relay", "phys_relay_7")
     await roro.switch("Auxiliary Switch 1", True)
     roro.cover_open()
     await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 5, "motor on")
@@ -154,27 +135,24 @@ async def test_stop_and_estop_leave_auxiliary_switches_alone(roro):
 
 
 async def test_the_start_state_of_an_auxiliary_switch_is_applied_at_boot(roro):
-    await roro.select("Auxiliary Switch 1 - Relay", "phys_relay_6")
-    await roro.select("Auxiliary Switch 2 - Relay", "phys_relay_7")
     await roro.switch("Aux Switch 1 - Start ON", True)  # aux 2 keeps its default: off
 
     await roro.restart()
 
-    await roro.wait_for("switch", "Hardware Relay 6", lambda v: v is True, 5, "aux 1 on after boot")
+    await roro.wait_for("switch", "Hardware Relay 7", lambda v: v is True, 5, "aux 1 on after boot")
     assert roro.value("switch", "Auxiliary Switch 1") is True
-    assert not roro.relay(7)
+    assert not roro.relay(8)
     assert roro.value("switch", "Auxiliary Switch 2") is False
 
 
 async def test_an_auxiliary_switch_without_start_state_is_off_after_a_reboot(roro):
-    await roro.select("Auxiliary Switch 1 - Relay", "phys_relay_6")
     await roro.switch("Auxiliary Switch 1", True)
-    await roro.wait_for("switch", "Hardware Relay 6", lambda v: v is True, 3, "relay on")
+    await roro.wait_for("switch", "Hardware Relay 7", lambda v: v is True, 3, "relay on")
 
     await roro.restart()
 
     await roro.settle(1.0)
-    assert not roro.relay(6)
+    assert not roro.relay(7)
     assert roro.value("switch", "Auxiliary Switch 1") is False
 
 
@@ -242,11 +220,10 @@ async def test_signal_returning_during_the_cooldown_keeps_the_input_armed(roro):
     assert roro.value("binary_sensor", "Unsafe Input 1") is True
 
 
-@pytest.mark.parametrize("channel, input_n", [(1, 5), (2, 6), (3, 7), (4, 4)])
-async def test_every_unsafe_channel_blocks_opening(roro, channel, input_n):
+@pytest.mark.parametrize("channel", [1, 2, 3, 4])
+async def test_every_unsafe_channel_blocks_opening(roro, channel):
+    input_n = wiring.UNSAFE_INPUT[channel]
     await apply_profile(roro, SINGLE, unsafe_action="prevent_open")
-    await free_inputs(roro)
-    await roro.select(f"Unsafe Input {channel}", f"phys_input_{input_n}")
     await roro.number(f"Unsafe {channel} Arm Delay", 0)
     await roro.number(f"Unsafe {channel} Cooldown", 0)
 
@@ -254,7 +231,7 @@ async def test_every_unsafe_channel_blocks_opening(roro, channel, input_n):
     await roro.wait_for("binary_sensor", f"Unsafe Input {channel}", lambda v: v is True, 3, "armed")
     roro.cover_open()
     await roro.wait_alarm("ERROR: Unsafe Condition!", timeout=5)
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
     await roro.sim_input(input_n, False)
     await roro.wait_for("binary_sensor", f"Unsafe Input {channel}", lambda v: v is False, 3, "cleared")
@@ -264,12 +241,10 @@ async def test_every_unsafe_channel_blocks_opening(roro, channel, input_n):
 
 async def test_the_unsafe_channels_arm_independently(roro):
     await apply_profile(roro, SINGLE, unsafe_action="none")
-    await free_inputs(roro)
-    await roro.select("Unsafe Input 2", "phys_input_6")
     await roro.number("Unsafe 2 Arm Delay", 0)
     await roro.number("Unsafe 2 Cooldown", 0)
 
-    await roro.sim_input(6, True)
+    await roro.sim_input(wiring.UNSAFE_INPUT[2], True)
     await roro.wait_for("binary_sensor", "Unsafe Input 2", lambda v: v is True, 3, "channel 2 armed")
     assert roro.value("binary_sensor", "Unsafe Input 1") is False  # channel 1 is not affected
 
@@ -309,7 +284,7 @@ async def test_prevent_open_does_not_close_an_open_roof(roro):
     await roro.settle(8.0)  # more than one watchdog tick
 
     assert roro.status() == "OPEN"
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
 
 async def test_auto_close_does_not_prevent_opening_but_closes_afterwards(roro):
@@ -344,13 +319,13 @@ async def test_auto_close_does_not_run_for_an_already_closed_roof(roro):
 
     assert roro.status() == "CLOSED"
     assert roro.first_on("Hardware Relay 1") is None  # no close movement was started
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
 
 
 async def test_a_blocked_auto_close_leaves_the_status_alone(roro):
     """Without limit switches the status cannot heal itself: the watchdog must not leave it on a
     transient value when its close is refused (mount not parked)."""
-    await apply_profile(roro, SINGLE, unsafe_action="auto_close", limits=False)
+    await apply_profile(roro, NOLIMITS, unsafe_action="auto_close")
     await roro.switch("Require Mount Parked", True)
     await roro.switch("Require Mount Parked for Auto-Close", True)  # so that the close is refused
     roro.cover_open()
@@ -400,10 +375,9 @@ async def test_parking_is_not_checked_when_it_is_not_required(roro):
     await roro.wait_status("CLOSED", timeout=25)
 
 
-async def test_an_unmapped_mount_input_counts_as_parked(roro):
-    await apply_profile(roro, SINGLE)
+async def test_an_unwired_mount_input_counts_as_parked(roro):
+    await apply_profile(roro, SPARSE)  # no mount input wired
     await roro.switch("Require Mount Parked", True)
-    await roro.select("Mount Parked Input", "none")
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=25)
 
@@ -464,14 +438,11 @@ async def test_a_manual_close_still_needs_the_parked_mount_in_rain(roro):
 # --- wall buttons ----------------------------------------------------------------------------
 async def test_the_wall_button_closes_the_roof(roro):
     await apply_profile(roro, SINGLE)
-    await roro.select("Mount Parked Input", "none")
-    await roro.select("Wall Button Close Input", "phys_input_6")
-    await roro.sim_input(6, False)  # the profile left input 6 on (mount parked)
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=25)
 
-    await roro.sim_input(6, True)  # button pressed
-    await roro.sim_input(6, False)
+    await roro.sim_input(wiring.WALL_CLOSE_INPUT, True)  # button pressed
+    await roro.sim_input(wiring.WALL_CLOSE_INPUT, False)
 
     await roro.wait_status("CLOSED", timeout=25)
 
@@ -487,5 +458,5 @@ async def test_the_wall_buttons_are_refused_while_the_estop_is_locked(roro):
     await roro.settle(2.0)
 
     assert roro.status() in ("CLOSED", "STOPPED")
-    assert all_relays_off(roro)
+    assert roro.all_relays_off()
     assert roro.position(1) == pytest.approx(0.0, abs=0.02)
