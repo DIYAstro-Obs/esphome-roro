@@ -238,8 +238,14 @@ script:
       # Degrades: cfg_enable_siren=off -> no sound.
       #           no siren wired -> nothing sounds.
       #           cfg_warning_delay=0 -> instant pass-through.
+      # The checks have passed: from here on the cover reports the movement (opening), also during the
+      # warning time, so clients (Home Assistant, ASCOM Alpaca Dome) see the command was accepted.
       # ====================================================
       - lambda: 'id(set_roof_state).execute(RS_WARNING);'
+      - cover.template.publish:
+          id: cover_observatory_roof
+          state: OPEN
+          current_operation: OPENING
       - script.execute: sequence_warning_siren
       - wait_until:
           condition:
@@ -410,8 +416,13 @@ script:
 
       # ====================================================
       # STEP 3: WARNING SIREN
+      # (identical to OPEN; the cover reports "closing" from here on)
       # ====================================================
       - lambda: 'id(set_roof_state).execute(RS_WARNING);'
+      - cover.template.publish:
+          id: cover_observatory_roof
+          state: OPEN
+          current_operation: CLOSING
       - script.execute: sequence_warning_siren
       - wait_until:
           condition:

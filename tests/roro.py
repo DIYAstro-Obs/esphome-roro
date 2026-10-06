@@ -149,6 +149,20 @@ class Roro:
     def alarm(self):
         return self.value("text_sensor", "Alarm Status")
 
+    def cover_operation(self) -> str:
+        """Current operation of the cover entity: IDLE, IS_OPENING or IS_CLOSING."""
+        return self.value("cover", "Observatory Roof").current_operation.name
+
+    def cover_operations(self, after: float = 0.0) -> list:
+        """Operations the cover entity reported after `after`, consecutive duplicates removed."""
+        history = []
+        for t, domain, n, value in self.events:
+            if t >= after and domain == "cover" and n == "Observatory Roof":
+                op = value.current_operation.name
+                if not history or history[-1] != op:
+                    history.append(op)
+        return history
+
     def relay(self, n: int) -> bool:
         return bool(self.value("switch", f"Hardware Relay {n}"))
 

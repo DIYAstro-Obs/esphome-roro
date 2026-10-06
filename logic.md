@@ -88,7 +88,7 @@ flowchart TD
     ABORT_SG(["ABORT\nalarm = ERROR: No Limit + No Travel Time!\nstatus = vorheriger Status"])
     SG2{"roof_mode != single:\nH2: Endschalter verdrahtet\nODER travel_time > 0?"}
     ABORT_SG2(["ABORT\nalarm = ERROR: No Limit H2 + No Travel Time!\nstatus = vorheriger Status"])
-    S3["STEP 3: Warnsirene\n(wenn cfg_enable_siren=ON)\ndelay warning_delay s\n→ 0s = sofortiger Pass-through"]
+    S3["STEP 3: Warnsirene\n(wenn cfg_enable_siren=ON)\ndelay warning_delay s\n→ 0s = sofortiger Pass-through\nCover meldet ab hier Opening"]
     S4["STEP 4\nroof_moving = true"]
     S5["STEP 5: start_motors_open\nstatus = Opening..."]
     S6["STEP 6: wait_until\nH1-limit UND H2-limit erreicht\n(single: nur H1)\noder Timeout"]
@@ -119,6 +119,11 @@ flowchart TD
     E2 -->|nein| ERR
 ```
 
+> **Cover ab STEP 3:** Haben die Prüfungen bestanden, veröffentlicht die Sequenz das Cover mit `current_operation`
+> OPENING (beim Schließen CLOSING), also schon in der Warnzeit und nicht erst mit dem Motorstart. So sehen
+> Home Assistant und der ASCOM-Alpaca-Dome sofort, dass der Befehl angenommen wurde. `stop_all_motors` setzt
+> `IDLE`; bricht eine Sequenz in den Prüfungen ab, wird nichts veröffentlicht.
+>
 > **Status bei Abbruch:** Vor den Prüfungen (STEP 1 und 2) merkt sich die Sequenz den aktuellen Status
 > (`state_before_check`) und setzt "Pre-Check...". Bricht sie in diesen Schritten ab, schreibt sie den vorherigen
 > Status zurück. Der Grund steht nur im Alarm (`Alarm Status`). So bleibt der Status nie auf "Pre-Check..." hängen

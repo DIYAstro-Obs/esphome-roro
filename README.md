@@ -14,6 +14,7 @@ Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
 - Auto-close watchdog when unsafe condition detected
 - E-STOP (latching, with reset button) and wall buttons
 - Roof status follows the limit switches, also after a reboot
+- ASCOM Alpaca for N.I.N.A. and others through Home Assistant (roof as Dome, see "ASCOM Alpaca")
 - Manual motor override in Home Assistant with direction interlock
 - Mount parked check before closing
 - Warning siren with configurable delay
@@ -424,6 +425,20 @@ Run `.\scripts\deploy.ps1 -DryRun` first: it prints the target (`user@host:port`
 1. Once: add the three keys to `/config/esphome/secrets.yaml` on Home Assistant (see "Secrets").
 2. `.\scripts\deploy.ps1` copies the project to Home Assistant.
 3. In the ESPHome dashboard, click "Install" on `ha-roro-controller`.
+
+## ASCOM Alpaca (N.I.N.A. and others)
+
+Astronomy software talks ASCOM Alpaca. The controller itself does not speak Alpaca, Home Assistant does: install [ASCOM Alpaca Server](https://github.com/DIYAstro-Obs/ha-ascom-alpaca-server) (version 0.10.0 or newer) and map the entities of the controller. ASCOM has no "observatory" device type, a roll-off roof is a **Dome** with a shutter.
+
+| Entity of the controller | Alpaca device | Set up in |
+|--------------------------|---------------|-----------|
+| `Observatory Roof` (cover) | Dome | ASCOM Alpaca Server, options: **Map Dome (roll-off roof)** |
+| `Auxiliary Switch N` | Switch | ASCOM Alpaca Server, options: **Map Switch devices** |
+| `Unsafe Input N`, `E-Stop`, `Alarm Status` | SafetyMonitor | [ASCOM Alpaca Safety](https://github.com/DIYAstro-Obs/ha-ascom-alpaca-safety): one rule per entity |
+
+`ShutterStatus` of the Dome follows the cover: `opening` / `closing` while a movement runs (**from the moment the command is accepted, also during the warning time**, not only from the motor start), `Open` at position 100 %, `Closed` at 0 %, and `Error` when the roof stands halfway (status `INTERMEDIATE`), when the controller is not reachable or the state is unknown. `OpenShutter`, `CloseShutter` and `AbortSlew` call the cover services open, close and stop. There is no park and no slaving.
+
+**A refused command is not an Alpaca error.** When the controller refuses to move (E-STOP lock, unsafe condition, mount not parked), the cover does not move and `ShutterStatus` stays as it is; the reason is in `Alarm Status`. The client then runs into its own timeout. For the decision "is it safe to observe" use the SafetyMonitor: rules such as `Unsafe Input 1` is `on` (arming delay and cooldown are already applied in the firmware, so the rule needs no delay of its own), `E-Stop` is `on` and `Alarm Status` is not `CLEAR` (an alarm stays until the next open or close request starts).
 
 ## Tests
 

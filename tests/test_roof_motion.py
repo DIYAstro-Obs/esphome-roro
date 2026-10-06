@@ -70,6 +70,70 @@ async def test_dual_sync_starts_both_halves_together(roro, drive):
     assert abs(h2 - h1) < (0.5 + (IMPULSE_S if profile.impulse else 0.0))
 
 
+@pytest.mark.parametrize("direction", ["open", "close"])
+async def test_the_cover_reports_the_movement_from_the_warning_phase_on(roro, direction):
+    """Clients (Home Assistant, the ASCOM Alpaca Dome) see "opening" / "closing" as soon as the command is
+    accepted, also during the warning time, and "idle" again when the roof stands on its limit."""
+    await apply_profile(roro, SINGLE)
+    await roro.number("Warning Delay", 3)
+    if direction == "close":
+        roro.cover_open()
+        await roro.wait_status("OPEN", timeout=30)
+        await roro.settle(0.5)
+    t0 = time.monotonic()
+
+    if direction == "open":
+        roro.cover_open()
+        expected, final = "IS_OPENING", "OPEN"
+    else:
+        roro.cover_close()
+        expected, final = "IS_CLOSING", "CLOSED"
+    await roro.wait_status("Warning...", timeout=5)
+    assert roro.cover_operation() == expected
+    assert roro.all_relays_off()  # the warning time: the motor has not started yet
+
+    await roro.wait_status(final, timeout=30)
+    await roro.settle(0.5)
+    assert roro.cover_operation() == "IDLE"
+    assert set(roro.cover_operations(after=t0)) == {"IDLE", expected}
+
+
+@pytest.mark.parametrize("how", ["estop", "cover_stop"])
+async def test_a_stop_during_the_warning_phase_ends_the_cover_operation(roro, how):
+    await apply_profile(roro, SINGLE)
+    await roro.number("Warning Delay", 5)
+    roro.cover_open()
+    await roro.wait_status("Warning...", timeout=5)
+    assert roro.cover_operation() == "IS_OPENING"
+
+    if how == "estop":
+        await roro.sim_input(4, True)
+    else:
+        roro.cover_stop()
+    await roro.settle(1.0)
+
+    assert roro.cover_operation() == "IDLE"
+    assert roro.all_relays_off()
+    await roro.settle(5.0)  # the warning time would have run out meanwhile
+    assert roro.cover_operation() == "IDLE"
+    assert roro.first_on("Hardware Relay 0") is None
+
+
+async def test_a_refused_command_never_makes_the_cover_move(roro):
+    """The cover only reports a movement once the checks have passed (here: unsafe condition)."""
+    await apply_profile(roro, SINGLE, unsafe_action="prevent_open")
+    await roro.sim_input(5, True)  # rain
+    await roro.wait_for("binary_sensor", "Unsafe Input 1", lambda v: v is True, 3, "armed")
+    t0 = time.monotonic()
+
+    roro.cover_open()
+    await roro.wait_alarm("ERROR: Unsafe Condition!", timeout=5)
+    await roro.settle(1.0)
+
+    assert roro.cover_operations(after=t0) in ([], ["IDLE"])
+    assert roro.cover_operation() == "IDLE"
+
+
 async def test_power_relay_delay_is_skipped_without_a_power_relay(roro):
     await apply_profile(roro, replace(SPARSE, id="dual_sync-sparse", roof_mode="dual_sync"))
     await roro.number("Power Relay Delay", 2)  # no power relay is wired: nothing to wait for
