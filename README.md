@@ -3,6 +3,9 @@
 ESPHome-based roll-off roof controller for astronomical observatories.
 Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
 
+> [!WARNING]
+> **Under development.** This project is still under active development. Breaking changes are possible and even likely: the configuration file, the entities and the wiring options may change from one version to the next, and you may have to adapt your configuration and flash the firmware again.
+
 ## Features
 
 - Single and dual-half roof support (sync, stagger)
