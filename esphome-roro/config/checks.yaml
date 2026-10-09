@@ -3,8 +3,11 @@
 # (paths in a package file are relative to this file)
 substitutions:
   # how many relay outputs / inputs a board has (sim = the simulation of the tests)
-  hw_relays: "${ {'kincony_kc868_a8': 8, 'sim': 16}.get(hardware, 0) }"
-  hw_inputs: "${ {'kincony_kc868_a8': 8, 'sim': 16}.get(hardware, 0) }"
+  hw_relays: "${ {'kincony_kc868_a8': 8, 'esp32_relay_x2': 2, 'sim': 16}.get(hardware, 0) }"
+  hw_inputs: "${ {'kincony_kc868_a8': 8, 'esp32_relay_x2': 4, 'sim': 16}.get(hardware, 0) }"
+  # the boards that have Ethernet, and the one with the I2C bus of the optional INA219 current sensor
+  hw_ethernet: ${ hardware in ['kincony_kc868_a8', 'sim'] }
+  hw_i2c: ${ hardware in ['kincony_kc868_a8'] }
 
   # a toggle drive has open and close on one relay
   toggle_h1: ${ relay_open_h1 != 'none' and relay_open_h1 == relay_close_h1 }
@@ -44,6 +47,10 @@ packages:
   check_single_roof: !include checks/${'ok' if roof_mode != 'single' or not half_2_wired else 'CONFIG_ERROR_a_single_roof_must_not_wire_half_2_set_all_h2_keys_to_none'}.yaml
   check_half_2_motors: !include checks/${'ok' if roof_mode == 'single' or (relay_open_h2 != 'none' and relay_close_h2 != 'none') else 'CONFIG_ERROR_a_dual_roof_needs_relay_open_h2_and_relay_close_h2'}.yaml
   check_half_1_motors: !include checks/${'ok' if relay_open_h1 != 'none' and relay_close_h1 != 'none' else 'CONFIG_ERROR_relay_open_h1_and_relay_close_h1_must_be_set'}.yaml
+
+  # --- what the board can do ---
+  check_ina219: !include checks/${'ok' if not ina219 or hw_i2c else 'CONFIG_ERROR_this_board_has_no_i2c_bus_for_the_ina219_set_ina219_to_false'}.yaml
+  check_network_board: !include checks/${'ok' if network != 'ethernet' or hw_ethernet else 'CONFIG_ERROR_this_board_has_no_ethernet_set_network_to_wifi'}.yaml
 
   # --- basic values ---
   check_hardware: !include checks/${'ok' if hw_relays > 0 else 'CONFIG_ERROR_hardware_is_not_a_known_board'}.yaml

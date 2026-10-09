@@ -1,0 +1,24 @@
+# =========================================================
+# ESP32 RELAY X2 HARDWARE DEFINITION (LC Technology "ESP32_Relay_X2" and boards sold under that name)
+# ESP32-WROOM-32E, two relays (10 A), WiFi only (no Ethernet), no I2C, no isolated inputs.
+# Source of the pins: https://devices.esphome.io/devices/esp32-relay-x2
+# =========================================================
+
+# --- 1. NETWORK INTERFACE ---
+# WiFi only: `network: wifi` in esphome-roro/config/roro-config.yaml (the checks refuse `ethernet` for this board).
+
+# --- 2. PHYSICAL I/O ---
+# The inputs and relays (phys_input_N / phys_relay_N) are in hw_esp32_relay_x2_pins.yaml.
+
+# --- 3. STATUS LED ---
+# The onboard LED (GPIO23) shows the state of the connection (blinks while WiFi or the API is missing).
+status_led:
+  pin:
+    number: GPIO23
+
+# =========================================================
+# NOTES:
+# - Relays: 2 (0 = GPIO16, 1 = GPIO17). Inputs: 4 (0..3, see the pins file).
+# - Which relay / input is used for what is set in esphome-roro/config/roro-config.yaml
+# - The inputs are NOT isolated: see the hardware notes in README.md before wiring limit switches or sensors.
+# =========================================================

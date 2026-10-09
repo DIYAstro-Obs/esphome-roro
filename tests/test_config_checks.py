@@ -44,6 +44,7 @@ def run_config(tmp_path: pathlib.Path, overrides: dict, base: "pathlib.Path | No
 
 
 DUAL = {"roof_mode": "dual_sync", "relay_open_h2": 2, "relay_close_h2": 3}
+RELAY_BOARD = {"hardware": "esp32_relay_x2", "network": "wifi"}  # relays 0..1, inputs 0..3, no Ethernet, no I2C
 
 INVALID = [
     ({"roof_mode": "triple"}, "CONFIG_ERROR_roof_mode_must_be_single_or_dual_sync_or_dual_stagger"),
@@ -70,6 +71,11 @@ INVALID = [
     ({"relay_close_h1": 0}, "CONFIG_ERROR_open_and_close_on_the_same_relay_needs_drive_impulse"),
     ({"nc_inputs": [5]}, "CONFIG_ERROR_nc_inputs_lists_an_input_that_is_not_wired"),
     ({"input_estop": 4, "nc_inputs": [4, 6]}, "CONFIG_ERROR_nc_inputs_lists_an_input_that_is_not_wired"),
+    # the ESP32 relay board: two relays, four inputs, WiFi only, no I2C bus
+    ({"hardware": "esp32_relay_x2"}, "CONFIG_ERROR_this_board_has_no_ethernet_set_network_to_wifi"),
+    ({**RELAY_BOARD, "relay_siren": 2}, "CONFIG_ERROR_a_relay_number_does_not_exist_on_this_board"),
+    ({**RELAY_BOARD, "input_estop": 4}, "CONFIG_ERROR_an_input_number_does_not_exist_on_this_board"),
+    ({**RELAY_BOARD, "ina219": "true"}, "CONFIG_ERROR_this_board_has_no_i2c_bus_for_the_ina219_set_ina219_to_false"),
 ]
 
 
@@ -82,6 +88,10 @@ def test_a_wrong_configuration_fails_with_a_message_that_names_the_problem(tmp_p
 
 VALID = [
     pytest.param({}, id="default"),
+    pytest.param(RELAY_BOARD, id="ESP32 relay board"),
+    pytest.param(
+        {**RELAY_BOARD, "input_unsafe_1": 2, "input_unsafe_2": 3, "nc_inputs": [2]}, id="ESP32 relay board, unsafe inputs"
+    ),
     pytest.param({"drive": "impulse", "relay_close_h1": 0}, id="toggle drive"),
     pytest.param(
         {**DUAL, "drive": "impulse", "relay_close_h1": 0, "relay_open_h2": 2, "relay_close_h2": 2}, id="toggle drive, two halves"
@@ -168,4 +178,22 @@ def test_a_wired_function_has_its_entities(tmp_path):
     ):
         assert has_entity(output, name), name
     for name in ("Auxiliary Switch 2", "Unsafe Input 2", "Unsafe 2 Arm Delay", "Unsafe Input 4"):
+        assert not has_entity(output, name), name
+
+
+def test_the_esp32_relay_board_example_has_the_entities_of_the_first_throw(tmp_path):
+    example = REPO / "esphome-roro/config/examples/esp32-relay-x2_minimal.yaml"
+    code, output = run_config(tmp_path, {}, base=example)
+    assert code == 0, output[:1500]
+    for name in (
+        "Motor Open (Half 1)",
+        "Motor Close (Half 1)",
+        "Limit Open (Half 1)",
+        "Limit Close (Half 1)",
+        "Unsafe Input 1",
+        "Unsafe Input 2",
+        "Unsafe Condition Action",
+    ):
+        assert has_entity(output, name), name
+    for name in ("Motor Open (Half 2)", "Unsafe Input 3", "E-Stop", "Mount Parked", "Auxiliary Switch 1", "Limit Open Aux (Half 1)"):
         assert not has_entity(output, name), name

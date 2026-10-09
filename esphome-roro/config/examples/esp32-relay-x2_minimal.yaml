@@ -1,0 +1,67 @@
+# =========================================================
+# EXAMPLE: ESP32 Relay X2 (LC Technology), the first throw: one roof half, relay drive, two limit switches,
+# two unsafe inputs (rain, wind, ...)
+#
+# Copy this file over esphome-roro/config/roro-config.yaml. WiFi only: wifi_ssid / wifi_password go into secrets.yaml.
+# Everything that is `none` does not exist: no entity in Home Assistant, no function.
+#
+# Relays   0 / 1   open / close motor (GPIO16 / GPIO17)
+# Inputs   0 / 1   limit switch open / close (GPIO32 / GPIO33)
+#          2 / 3   unsafe input 1 / 2 (GPIO25 / GPIO26)
+#
+# The inputs of the board are NOT isolated. Wire contacts to GND (an active signal pulls the input low); for a long
+# cable add an external pull-up (1 to 10 kOhm to 3.3 V) or use an optocoupler. Put the limit switches additionally in
+# series into the motor supply, so that the motor stops even when the software does not. There is no E-STOP input:
+# treat this as a bench setup until you have added an external emergency stop.
+#
+# Auto-Close: after the first start "Unsafe Condition Action" in Home Assistant is `none` (an unsafe input only shows).
+# Set it to `auto_close` or `prevent_and_close` to close the roof on its own.
+# =========================================================
+name: ha-roro-controller
+log_level: INFO
+hardware: esp32_relay_x2
+network: wifi
+ina219: false
+debounce_limit_ms: 50ms
+
+roof_mode: single
+drive: relay
+limit_logic_open: primary
+limit_logic_close: primary
+
+relay_open_h1: 0
+relay_close_h1: 1
+relay_open_h2: none
+relay_close_h2: none
+relay_power_h1: none
+relay_power_h2: none
+relay_siren: none
+
+relay_aux_1: none
+relay_aux_2: none
+relay_aux_3: none
+relay_aux_4: none
+relay_aux_5: none
+relay_aux_6: none
+relay_aux_7: none
+relay_aux_8: none
+
+input_limit_open_h1: 0
+input_limit_close_h1: 1
+input_limit_open_aux_h1: none
+input_limit_close_aux_h1: none
+input_limit_open_h2: none
+input_limit_close_h2: none
+input_limit_open_aux_h2: none
+input_limit_close_aux_h2: none
+
+input_estop: none
+input_wall_open: none
+input_wall_close: none
+input_mount_parked: none
+input_unsafe_1: 2
+input_unsafe_2: 3
+input_unsafe_3: none
+input_unsafe_4: none
+
+nc_inputs: []

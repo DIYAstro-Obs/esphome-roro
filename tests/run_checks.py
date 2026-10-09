@@ -24,6 +24,7 @@ import argparse
 import hashlib
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -119,17 +120,23 @@ def check_firmware(py: pathlib.Path, variant: str) -> bool:
     return run_logged("esphome compile " + variant, esphome + ["compile", entry], work)
 
 
+def example_network(example: pathlib.Path) -> str:
+    """The `network:` of an example (a board without Ethernet only has wifi)."""
+    found = re.search(r"^network:\s*(\w+)", example.read_text(encoding="utf-8"), re.M)
+    return found.group(1) if found else "ethernet"
+
+
 def check_examples(py: pathlib.Path) -> bool:
-    """Every example configuration (esphome-roro/config/examples) has to validate and compile (ethernet)."""
+    """Every example configuration (esphome-roro/config/examples) has to validate and compile (with its own network)."""
     examples = sorted((REPO / "esphome-roro/config/examples").glob("*.yaml"))
     work = WORK / "fw-ethernet"
     mirror(work)  # keeps the build cache of the ethernet variant: only the wiring changes between the examples
     shutil.copy(work / "tests" / "ci" / "secrets.ci.yaml", work / "secrets.yaml")
-    esphome = [str(py), "-m", "esphome", "-s", "network", "ethernet"]
     config = work / "esphome-roro/config/roro-config.yaml"
     ok = True
     for example in examples:
         say("   " + example.name)
+        esphome = [str(py), "-m", "esphome", "-s", "network", example_network(example)]
         shutil.copy(example, config)
         ok = run_logged("esphome config " + example.stem, esphome + ["config", "ha-roro-controller.yaml"], work) and ok
         ok = run_logged("esphome compile " + example.stem, esphome + ["compile", "ha-roro-controller.yaml"], work) and ok

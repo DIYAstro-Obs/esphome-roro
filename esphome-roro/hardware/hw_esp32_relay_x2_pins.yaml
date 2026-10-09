@@ -1,0 +1,74 @@
+# =========================================================
+# ESP32 RELAY X2 HARDWARE PINS
+# Physical I/O only: 4 inputs on free header GPIOs and the 2 relay outputs.
+#
+# This is all a board has to provide: phys_input_0..N (binary sensors, "on" = signal active) and
+# phys_relay_0..N (switches, "on" = relay energized). Which of them is used for what is decided by
+# esphome-roro/config/roro-config.yaml; the slot files in esphome-roro/core/slots/ attach to these ids.
+#
+# Pins (the header is labelled on the back of the board, check it before wiring):
+#   input 0 = GPIO32, input 1 = GPIO33, input 2 = GPIO25, input 3 = GPIO26
+#   relay 0 = GPIO16, relay 1 = GPIO17 (active high)
+# Not used on purpose: GPIO0 (boot button), 2, 5, 12, 15 (strapping pins), 6-11 (flash), 23 (status LED),
+# 34-39 (input only, no internal pull-up).
+# =========================================================
+
+# --- 1. INPUTS ---
+# Contact to GND (limit switch, relay contact of a rain sensor, ...): the internal pull-up holds the pin high, an
+# active signal pulls it low, hence inverted. A rising edge is debounced (debounce_limit_ms), a falling edge passes at once.
+# The internal pull-up is weak: for a long cable add an external pull-up (1 to 10 kOhm to 3.3 V) or use an optocoupler.
+# trigger_on_initial_state: the first state after boot has to reach the logical sensors that copy the input
+# (slots/*.yaml) like any later change, otherwise a roof that stands on its limit switch at boot is not seen.
+binary_sensor:
+  - platform: gpio
+    name: "Hardware Input 0"
+    id: phys_input_0
+    pin: {number: GPIO32, mode: {input: true, pullup: true}, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 1"
+    id: phys_input_1
+    pin: {number: GPIO33, mode: {input: true, pullup: true}, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 2"
+    id: phys_input_2
+    pin: {number: GPIO25, mode: {input: true, pullup: true}, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 3"
+    id: phys_input_3
+    pin: {number: GPIO26, mode: {input: true, pullup: true}, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+# --- 2. RELAYS ---
+# Relay outputs, active high. ALWAYS_OFF: a relay is never on after a boot, whatever it was before.
+switch:
+  - platform: gpio
+    name: "Hardware Relay 0"
+    id: phys_relay_0
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {number: GPIO16}
+
+  - platform: gpio
+    name: "Hardware Relay 1"
+    id: phys_relay_1
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {number: GPIO17}
