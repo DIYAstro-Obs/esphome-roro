@@ -82,7 +82,7 @@ flowchart TD
     STOP["stop_all_motors\n─────────────────\nAlle Scripts stoppen\nAlle Motoren aus\nPower Relays aus\nSirene aus\nroof_moving = false\nStatus → STOPPED"]
 
     %% ── OPEN Sequence ────────────────────────────────────────
-    subgraph SEQ_OPEN["sequence_open_roof"]
+    subgraph SEQ_OPEN["sequence_move (open)"]
         O1["STEP 1: Pre-Check\nStatus → Pre-Check..."]
         O1 --> O1A{"cfg_unsafe_action\n= prevent_open/both\nUND unsafe aktiv?"}
         O1A -->|ja| O_ERR1["Alarm → ERROR: Unsafe Condition!\nStatus → wie vor dem Pre-Check"]:::error
@@ -114,7 +114,7 @@ flowchart TD
     end
 
     %% ── CLOSE Sequence ───────────────────────────────────────
-    subgraph SEQ_CLOSE["sequence_close_roof"]
+    subgraph SEQ_CLOSE["sequence_move (close)"]
         C1["STEP 1: Pre-Check\nStatus → Pre-Check..."]
         C1 --> C1A{"cfg_require_parked=on\nUND mount NOT parked\nUND (manuell ODER\nrequire_parked_auto_close)?"}
         C1A -->|ja| C_ERR1["Alarm → ERROR: Mount Not Parked!\nStatus → wie vor dem Pre-Check"]:::error

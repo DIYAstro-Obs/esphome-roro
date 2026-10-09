@@ -76,6 +76,12 @@ globals:
     type: int
     initial_value: "RS_UNKNOWN"
 
+  # Direction of the movement sequence that runs (or ran last): 1 open, -1 close. request_move ignores a
+  # request for the direction that is already running.
+  - id: seq_dir
+    type: int
+    initial_value: "0"
+
 # --- 3. SCRIPTS ---
 script:
 
@@ -129,8 +135,7 @@ script:
   - id: stop_all_motors
     mode: restart
     then:
-      - script.stop: sequence_open_roof
-      - script.stop: sequence_close_roof
+      - script.stop: sequence_move
       - script.stop: sequence_warning_siren
       - script.execute: drive_abort_open
       - script.execute: drive_abort_close
@@ -153,29 +158,64 @@ script:
       - script.execute: drive_stop
 
   # -------------------------------------------------------
-  # SEQUENCE: OPEN ROOF
+  # REQUEST MOVE: the way every caller (cover, wall buttons, auto-close watchdog) starts a sequence
+  # dir = 1: open, dir = -1: close. The same direction while it runs is ignored (like a script in mode "single"),
+  # the other direction replaces the running sequence (sequence_move runs in mode "restart").
+  # -------------------------------------------------------
+  - id: request_move
+    parameters:
+      dir: int
+      auto_close: bool  # true when the auto-close watchdog starts the close (unsafe condition)
+    then:
+      - lambda: |-
+          if (id(sequence_move).is_running() && id(seq_dir) == dir)
+            return;
+          id(sequence_move).execute(dir, auto_close);
+
+  # -------------------------------------------------------
+  # SEQUENCE: MOVE ROOF (one sequence for both directions)
+  # dir = 1: open, dir = -1: close.
   # Linear pass-through — every step always runs.
   # Steps degrade gracefully when features are not configured.
+  # Only STEP 1 and the direction of the motors / limits / travel times differ between opening and closing.
   # -------------------------------------------------------
-  - id: sequence_open_roof
-    mode: single
+  - id: sequence_move
+    mode: restart
+    parameters:
+      dir: int
+      auto_close: bool  # true when the auto-close watchdog starts the close (unsafe condition)
     then:
-      - lambda: 'id(alarm_observatory).publish_state("CLEAR");'
+      - lambda: |-
+          id(alarm_observatory).publish_state("CLEAR");
+          id(seq_dir) = dir;
       # ====================================================
       # PRE-STEP: ABORT OPPOSING DIRECTION + E-STOP CHECK
-      # Stops any running close sequence before starting open.
+      # A request for the other direction has already replaced the running sequence (mode restart); the
+      # start of a drive that is still running (stagger delay, pulses) is aborted here.
       # Prevents simultaneous open+close (H-bridge short circuit).
       # ====================================================
-      - script.stop: sequence_close_roof
-      - script.execute: drive_abort_close
+      - if:
+          condition:
+            lambda: 'return dir > 0;'
+          then:
+            - script.execute: drive_abort_close
+          else:
+            - script.execute: drive_abort_open
       - script.stop: sequence_warning_siren
       # An impulse drive that still runs in the opposite direction is stopped first (relay drives: nothing to do)
       - script.execute:
           id: drive_prepare
-          new_dir: 1
+          new_dir: !lambda 'return dir;'
       - script.wait: drive_prepare
-      - switch.turn_off: logical_motor_close
-      - switch.turn_off: logical_motor_close_2
+      - if:
+          condition:
+            lambda: 'return dir > 0;'
+          then:
+            - switch.turn_off: logical_motor_close
+            - switch.turn_off: logical_motor_close_2
+          else:
+            - switch.turn_off: logical_motor_open
+            - switch.turn_off: logical_motor_open_2
       - switch.turn_off: logical_power_h1
       - switch.turn_off: logical_power_h2
       - switch.turn_off: logical_siren
@@ -183,31 +223,48 @@ script:
           id(roof_moving) = false;
           if (id(estop_locked)) {
             id(alarm_observatory).publish_state("E-STOP ACTIVE");
-            id(sequence_open_roof).stop();
+            id(sequence_move).stop();
             return;
           }
-          if (id(roof_state) == RS_OPEN) {
-            id(sequence_open_roof).stop();
+          if (id(roof_state) == (dir > 0 ? RS_OPEN : RS_CLOSED)) {
+            id(sequence_move).stop();
             return;
           }
 
       # ====================================================
-      # STEP 1: UNSAFE CONDITION CHECK (prevent_open)
-      # cfg_unsafe_action = "none" -> skip (no prevention).
-      # Unsafe input not wired -> its unsafe_input_N stand-in is always false -> passes.
-      # Rain, wind, etc. are handled via unsafe inputs — not hardcoded.
+      # STEP 1: CHECK BEFORE THE MOVEMENT (the only step that differs by direction)
+      # Open: UNSAFE CONDITION CHECK (prevent_open)
+      #   cfg_unsafe_action = "none" -> skip (no prevention).
+      #   Unsafe input not wired -> its unsafe_input_N stand-in is always false -> passes.
+      #   Rain, wind, etc. are handled via unsafe inputs — not hardcoded.
+      # Close: MOUNT PARKED CHECK
+      #   cfg_require_parked = off -> skip (pass-through).
+      #   No mount input wired -> the mount_parked stand-in is always true -> passes.
+      #   An automatic close (unsafe condition, e.g. rain) ignores the check unless
+      #   cfg_require_parked_auto_close is on: the weather protection comes first, the alarm says so.
       # ====================================================
       - lambda: 'id(state_before_check) = id(roof_state);'
       - lambda: 'id(set_roof_state).execute(RS_PRECHECK);'
       - lambda: |-
-          std::string action = id(cfg_unsafe_action).current_option();
-          if (action == "prevent_open" || action == "prevent_and_close") {
-            bool any_unsafe = id(unsafe_input_1).state || id(unsafe_input_2).state
-                           || id(unsafe_input_3).state || id(unsafe_input_4).state;
-            if (any_unsafe) {
-              id(alarm_observatory).publish_state("ERROR: Unsafe Condition!");
+          if (dir > 0) {
+            std::string action = id(cfg_unsafe_action).current_option();
+            if (action == "prevent_open" || action == "prevent_and_close") {
+              bool any_unsafe = id(unsafe_input_1).state || id(unsafe_input_2).state
+                             || id(unsafe_input_3).state || id(unsafe_input_4).state;
+              if (any_unsafe) {
+                id(alarm_observatory).publish_state("ERROR: Unsafe Condition!");
+                id(set_roof_state).execute(id(state_before_check));
+                id(sequence_move).stop();
+              }
+            }
+          } else if (id(cfg_require_parked).state && !id(mount_parked).state) {
+            if (auto_close && !id(cfg_require_parked_auto_close).state) {
+              ESP_LOGW("safety", "Auto-close although the mount is not parked");
+              id(alarm_observatory).publish_state("Auto-Close: Unsafe! (mount NOT parked)");
+            } else {
+              id(alarm_observatory).publish_state("ERROR: Mount Not Parked!");
               id(set_roof_state).execute(id(state_before_check));
-              id(sequence_open_roof).stop();
+              id(sequence_move).stop();
             }
           }
 
@@ -217,19 +274,20 @@ script:
       # Travel time > 0 always provides a timeout fallback.
       # ====================================================
       - lambda: |-
-          bool has_travel_h1 = (id(cfg_travel_time_open_h1).state > 0);
-          if (!roro_has_open_h1 && !has_travel_h1) {
+          const bool opening = dir > 0;
+          bool has_travel_h1 = ((opening ? id(cfg_travel_time_open_h1).state : id(cfg_travel_time_close_h1).state) > 0);
+          if (!(opening ? roro_has_open_h1 : roro_has_close_h1) && !has_travel_h1) {
             id(alarm_observatory).publish_state("ERROR: No Limit + No Travel Time!");
             id(set_roof_state).execute(id(state_before_check));
-            id(sequence_open_roof).stop();
+            id(sequence_move).stop();
             return;
           }
           if (!roro_single) {
-            bool has_travel_h2 = (id(cfg_travel_time_open_h2).state > 0);
-            if (!roro_has_open_h2 && !has_travel_h2) {
+            bool has_travel_h2 = ((opening ? id(cfg_travel_time_open_h2).state : id(cfg_travel_time_close_h2).state) > 0);
+            if (!(opening ? roro_has_open_h2 : roro_has_close_h2) && !has_travel_h2) {
               id(alarm_observatory).publish_state("ERROR: No Limit H2 + No Travel Time!");
               id(set_roof_state).execute(id(state_before_check));
-              id(sequence_open_roof).stop();
+              id(sequence_move).stop();
             }
           }
 
@@ -238,14 +296,23 @@ script:
       # Degrades: cfg_enable_siren=off -> no sound.
       #           no siren wired -> nothing sounds.
       #           cfg_warning_delay=0 -> instant pass-through.
-      # The checks have passed: from here on the cover reports the movement (opening), also during the
+      # The checks have passed: from here on the cover reports the movement (opening / closing), also during the
       # warning time, so clients (Home Assistant, ASCOM Alpaca Dome) see the command was accepted.
       # ====================================================
       - lambda: 'id(set_roof_state).execute(RS_WARNING);'
-      - cover.template.publish:
-          id: cover_observatory_roof
-          state: OPEN
-          current_operation: OPENING
+      - if:
+          condition:
+            lambda: 'return dir > 0;'
+          then:
+            - cover.template.publish:
+                id: cover_observatory_roof
+                state: OPEN
+                current_operation: OPENING
+          else:
+            - cover.template.publish:
+                id: cover_observatory_roof
+                state: OPEN
+                current_operation: CLOSING
       - script.execute: sequence_warning_siren
       - wait_until:
           condition:
@@ -258,36 +325,53 @@ script:
 
       # ====================================================
       # STEP 5: START MOTORS
-      # All mode handling inside start_motors_open.
+      # All mode handling inside start_motors_open / start_motors_close.
       # ====================================================
-      - lambda: 'id(set_roof_state).execute(RS_OPENING);'
-      - cover.template.publish:
-          id: cover_observatory_roof
-          state: OPEN
-          current_operation: OPENING
-      - script.execute: start_motors_open
-      - wait_until:
+      - lambda: 'id(set_roof_state).execute(dir > 0 ? RS_OPENING : RS_CLOSING);'
+      - if:
           condition:
-            lambda: 'return !id(start_motors_open).is_running();'
+            lambda: 'return dir > 0;'
+          then:
+            - cover.template.publish:
+                id: cover_observatory_roof
+                state: OPEN
+                current_operation: OPENING
+            - script.execute: start_motors_open
+            - wait_until:
+                condition:
+                  lambda: 'return !id(start_motors_open).is_running();'
+          else:
+            - cover.template.publish:
+                id: cover_observatory_roof
+                state: OPEN
+                current_operation: CLOSING
+            - script.execute: start_motors_close
+            - wait_until:
+                condition:
+                  lambda: 'return !id(start_motors_close).is_running();'
 
       # ====================================================
       # STEP 6: WAIT FOR LIMIT SWITCHES
       # Timeout is derived from travel times + stagger delay:
-      #   single:        travel_time_open_h1
-      #   dual_sync:     max(travel_time_open_h1, travel_time_open_h2)
-      #   dual_stagger:  max(travel_time_open_h1, stagger_delay + travel_time_open_h2)
+      #   single:        travel_time_<dir>_h1
+      #   dual_sync:     max(travel_time_<dir>_h1, travel_time_<dir>_h2)
+      #   dual_stagger:  max(travel_time_<dir>_h1, stagger_delay + travel_time_<dir>_h2)
       # limit="none" -> never true -> timeout fires -> error in STEP 8.
       # ====================================================
       - wait_until:
           condition:
             lambda: |-
-              bool h1 = roro_limit_open_h1(id(logical_limit_open).state, id(logical_limit_open_aux).state);
+              const bool opening = dir > 0;
+              bool h1 = opening ? roro_limit_open_h1(id(logical_limit_open).state, id(logical_limit_open_aux).state)
+                                : roro_limit_close_h1(id(logical_limit_close).state, id(logical_limit_close_aux).state);
               if (roro_single) return h1;
-              return h1 && roro_limit_open_h2(id(logical_limit_open_2).state, id(logical_limit_open_aux_2).state);
+              return h1 && (opening ? roro_limit_open_h2(id(logical_limit_open_2).state, id(logical_limit_open_aux_2).state)
+                                    : roro_limit_close_h2(id(logical_limit_close_2).state, id(logical_limit_close_aux_2).state));
           timeout: !lambda |-
-            float t_h1 = id(cfg_travel_time_open_h1).state;
+            const bool opening = dir > 0;
+            float t_h1 = opening ? id(cfg_travel_time_open_h1).state : id(cfg_travel_time_close_h1).state;
             if (roro_single) return (uint32_t)(t_h1 * 1000);
-            float t_h2 = id(cfg_travel_time_open_h2).state;
+            float t_h2 = opening ? id(cfg_travel_time_open_h2).state : id(cfg_travel_time_close_h2).state;
             // In dual_stagger, the stagger delay already elapsed inside start_motors (step 5).
             // Remaining timeout from step 6: max(t_h1 - stagger, t_h2), minimum 5s.
             float stagger = (roro_stagger) ? id(cfg_stagger_delay).state : 0.0f;
@@ -301,8 +385,15 @@ script:
       # Power relay delayed off: motor must fully stop before cutting power.
       # ====================================================
       - script.execute: drive_finish
-      - switch.turn_off: logical_motor_open
-      - switch.turn_off: logical_motor_open_2
+      - if:
+          condition:
+            lambda: 'return dir > 0;'
+          then:
+            - switch.turn_off: logical_motor_open
+            - switch.turn_off: logical_motor_open_2
+          else:
+            - switch.turn_off: logical_motor_close
+            - switch.turn_off: logical_motor_close_2
       - delay: !lambda 'return roro_has_power ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_off: logical_power_h1
       - switch.turn_off: logical_power_h2
@@ -314,190 +405,20 @@ script:
       # ====================================================
       - lambda: |-
           id(roof_moving) = false;
+          const bool opening = dir > 0;
           bool ok;
-          if (roro_no_open_limits) {
+          if (opening ? roro_no_open_limits : roro_no_close_limits) {
             ok = true;  // No limits configured: travel time expiry = success
           } else {
-            ok = roro_limit_open_h1(id(logical_limit_open).state, id(logical_limit_open_aux).state);
-            if (!roro_single) ok = ok && roro_limit_open_h2(id(logical_limit_open_2).state, id(logical_limit_open_aux_2).state);
+            ok = opening ? roro_limit_open_h1(id(logical_limit_open).state, id(logical_limit_open_aux).state)
+                         : roro_limit_close_h1(id(logical_limit_close).state, id(logical_limit_close_aux).state);
+            if (!roro_single)
+              ok = ok && (opening ? roro_limit_open_h2(id(logical_limit_open_2).state, id(logical_limit_open_aux_2).state)
+                                  : roro_limit_close_h2(id(logical_limit_close_2).state, id(logical_limit_close_aux_2).state));
           }
           if (ok) {
-            id(set_roof_state).execute(RS_OPEN);
-            id(cover_observatory_roof).position = 1.0f;
-            id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
-            id(cover_observatory_roof).publish_state();
-          } else {
-            id(alarm_observatory).publish_state("ERROR: Limit Not Reached!");
-            id(set_roof_state).execute(RS_STOPPED);
-            id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
-            id(cover_observatory_roof).publish_state();
-          }
-
-  # -------------------------------------------------------
-  # SEQUENCE: CLOSE ROOF
-  # Linear pass-through — every step always runs.
-  # -------------------------------------------------------
-  - id: sequence_close_roof
-    mode: single
-    parameters:
-      auto_close: bool  # true when the auto-close watchdog starts the close (unsafe condition)
-    then:
-      - lambda: 'id(alarm_observatory).publish_state("CLEAR");'
-      # ====================================================
-      # PRE-STEP: ABORT OPPOSING DIRECTION + E-STOP CHECK
-      # Stops any running open sequence before starting close.
-      # Prevents simultaneous open+close (H-bridge short circuit).
-      # ====================================================
-      - script.stop: sequence_open_roof
-      - script.execute: drive_abort_open
-      - script.stop: sequence_warning_siren
-      # An impulse drive that still runs in the opposite direction is stopped first (relay drives: nothing to do)
-      - script.execute:
-          id: drive_prepare
-          new_dir: -1
-      - script.wait: drive_prepare
-      - switch.turn_off: logical_motor_open
-      - switch.turn_off: logical_motor_open_2
-      - switch.turn_off: logical_power_h1
-      - switch.turn_off: logical_power_h2
-      - switch.turn_off: logical_siren
-      - lambda: |-
-          id(roof_moving) = false;
-          if (id(estop_locked)) {
-            id(alarm_observatory).publish_state("E-STOP ACTIVE");
-            id(sequence_close_roof).stop();
-            return;
-          }
-          if (id(roof_state) == RS_CLOSED) {
-            id(sequence_close_roof).stop();
-            return;
-          }
-
-      # ====================================================
-      # STEP 1: MOUNT PARKED CHECK
-      # cfg_require_parked = off -> skip (pass-through).
-      # No mount input wired -> the mount_parked stand-in is always true -> passes.
-      # An automatic close (unsafe condition, e.g. rain) ignores the check unless
-      # cfg_require_parked_auto_close is on: the weather protection comes first, the alarm says so.
-      # ====================================================
-      - lambda: 'id(state_before_check) = id(roof_state);'
-      - lambda: 'id(set_roof_state).execute(RS_PRECHECK);'
-      - lambda: |-
-          if (id(cfg_require_parked).state && !id(mount_parked).state) {
-            if (auto_close && !id(cfg_require_parked_auto_close).state) {
-              ESP_LOGW("safety", "Auto-close although the mount is not parked");
-              id(alarm_observatory).publish_state("Auto-Close: Unsafe! (mount NOT parked)");
-            } else {
-              id(alarm_observatory).publish_state("ERROR: Mount Not Parked!");
-              id(set_roof_state).execute(id(state_before_check));
-              id(sequence_close_roof).stop();
-            }
-          }
-
-      # ====================================================
-      # STEP 2: SAFETY GUARD — no limit AND no travel time
-      # ====================================================
-      - lambda: |-
-          bool has_travel_h1 = (id(cfg_travel_time_close_h1).state > 0);
-          if (!roro_has_close_h1 && !has_travel_h1) {
-            id(alarm_observatory).publish_state("ERROR: No Limit + No Travel Time!");
-            id(set_roof_state).execute(id(state_before_check));
-            id(sequence_close_roof).stop();
-            return;
-          }
-          if (!roro_single) {
-            bool has_travel_h2 = (id(cfg_travel_time_close_h2).state > 0);
-            if (!roro_has_close_h2 && !has_travel_h2) {
-              id(alarm_observatory).publish_state("ERROR: No Limit H2 + No Travel Time!");
-              id(set_roof_state).execute(id(state_before_check));
-              id(sequence_close_roof).stop();
-            }
-          }
-
-      # ====================================================
-      # STEP 3: WARNING SIREN
-      # (identical to OPEN; the cover reports "closing" from here on)
-      # ====================================================
-      - lambda: 'id(set_roof_state).execute(RS_WARNING);'
-      - cover.template.publish:
-          id: cover_observatory_roof
-          state: OPEN
-          current_operation: CLOSING
-      - script.execute: sequence_warning_siren
-      - wait_until:
-          condition:
-            lambda: 'return !id(sequence_warning_siren).is_running();'
-
-      # ====================================================
-      # STEP 4: SET MOVING FLAG
-      # ====================================================
-      - lambda: 'id(roof_moving) = true;'
-
-      # ====================================================
-      # STEP 5: START MOTORS
-      # ====================================================
-      - lambda: 'id(set_roof_state).execute(RS_CLOSING);'
-      - cover.template.publish:
-          id: cover_observatory_roof
-          state: OPEN
-          current_operation: CLOSING
-      - script.execute: start_motors_close
-      - wait_until:
-          condition:
-            lambda: 'return !id(start_motors_close).is_running();'
-
-      # ====================================================
-      # STEP 6: WAIT FOR LIMIT SWITCHES
-      # Timeout derived from travel times + stagger delay:
-      #   single:        travel_time_close_h1
-      #   dual_sync:     max(travel_time_close_h1, travel_time_close_h2)
-      #   dual_stagger:  max(travel_time_close_h1, stagger_delay + travel_time_close_h2)
-      # ====================================================
-      - wait_until:
-          condition:
-            lambda: |-
-              bool h1 = roro_limit_close_h1(id(logical_limit_close).state, id(logical_limit_close_aux).state);
-              if (roro_single) return h1;
-              return h1 && roro_limit_close_h2(id(logical_limit_close_2).state, id(logical_limit_close_aux_2).state);
-          timeout: !lambda |-
-            float t_h1 = id(cfg_travel_time_close_h1).state;
-            if (roro_single) return (uint32_t)(t_h1 * 1000);
-            float t_h2 = id(cfg_travel_time_close_h2).state;
-            // In dual_stagger, the stagger delay already elapsed inside start_motors (step 5).
-            // Remaining timeout from step 6: max(t_h1 - stagger, t_h2), minimum 5s.
-            float stagger = (roro_stagger) ? id(cfg_stagger_delay).state : 0.0f;
-            float remaining = std::max(t_h1 - stagger, t_h2);
-            remaining = std::max(remaining, 5.0f);
-            return (uint32_t)(remaining * 1000);
-
-      # ====================================================
-      # STEP 7: STOP MOTORS
-      # Power relay delayed off: motor must fully stop before cutting power.
-      # ====================================================
-      - script.execute: drive_finish
-      - switch.turn_off: logical_motor_close
-      - switch.turn_off: logical_motor_close_2
-      - delay: !lambda 'return roro_has_power ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
-      - switch.turn_off: logical_power_h1
-      - switch.turn_off: logical_power_h2
-
-      # ====================================================
-      # STEP 8: EVALUATE RESULT
-      # If no limit switch configured: travel time expiry = success.
-      # If limit switch configured: must be reached, else real error.
-      # ====================================================
-      - lambda: |-
-          id(roof_moving) = false;
-          bool ok;
-          if (roro_no_close_limits) {
-            ok = true;  // No limits configured: travel time expiry = success
-          } else {
-            ok = roro_limit_close_h1(id(logical_limit_close).state, id(logical_limit_close_aux).state);
-            if (!roro_single) ok = ok && roro_limit_close_h2(id(logical_limit_close_2).state, id(logical_limit_close_aux_2).state);
-          }
-          if (ok) {
-            id(set_roof_state).execute(RS_CLOSED);
-            id(cover_observatory_roof).position = 0.0f;
+            id(set_roof_state).execute(opening ? RS_OPEN : RS_CLOSED);
+            id(cover_observatory_roof).position = opening ? 1.0f : 0.0f;
             id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
             id(cover_observatory_roof).publish_state();
           } else {
@@ -550,7 +471,7 @@ interval:
           // The close sequence publishes its own statuses (and clears the alarm when it starts), so
           // the reason is published afterwards, unless the sequence aborted with an error alarm
           // (E-STOP lock, mount not parked, ...), which must stay visible.
-          id(sequence_close_roof).execute(true);
+          id(request_move).execute(-1, true);
           if (id(alarm_observatory).state == "CLEAR") id(alarm_observatory).publish_state("Auto-Close: Unsafe!");
 
 # --- 5. COVER ENTITY ---
@@ -617,11 +538,15 @@ cover:
 
 
     open_action:
-      - script.execute: sequence_open_roof
+      - script.execute:
+          id: request_move
+          dir: 1
+          auto_close: false
 
     close_action:
       - script.execute:
-          id: sequence_close_roof
+          id: request_move
+          dir: -1
           auto_close: false
 
     stop_action:

@@ -19,8 +19,8 @@ flowchart TB
     HA["Home Assistant\ncover_observatory_roof"]
     WB["Wandtaster-Slots\nwall_open / wall_close\n(on_press)"]
     ES["E-STOP-Slot\n(on_press, auch beim Booten)"]
-    SOR["sequence_open_roof"]
-    SCR["sequence_close_roof"]
+    SOR["sequence_move (open)"]
+    SCR["sequence_move (close)"]
     SAM["stop_all_motors"]
     EST["estop_triggered"]
     SMO["start_motors_open"]
@@ -69,7 +69,9 @@ Den Text-Sensor "Observatory Status" setzt ausschließlich das Script `set_roof_
 
 ---
 
-## 2. Sequence: Dach öffnen (`sequence_open_roof`)
+## 2. Sequence: Dach öffnen (`sequence_move`, `dir = 1`)
+
+Öffnen und Schließen sind **ein** Skript (`sequence_move`, Parameter `dir`: 1 öffnen, -1 schließen, und `auto_close`). Aufgerufen wird es immer über `request_move`: dieselbe Richtung, die schon läuft, wird ignoriert, die andere Richtung ersetzt die laufende Sequenz (Modus `restart`). Nur STEP 1 und die Richtung der Motoren, Endschalter und Fahrzeiten unterscheiden sich.
 
 Jeder Schritt läuft immer durch — "pass-through" wenn Feature nicht konfiguriert.
 
@@ -141,7 +143,7 @@ flowchart TD
 
 ---
 
-## 3. Sequence: Dach schließen (`sequence_close_roof`)
+## 3. Sequence: Dach schließen (`sequence_move`, `dir = -1`)
 
 Identisch zur Open-Sequenz mit zwei Unterschieden in STEP 1 und STEP 3.
 
@@ -251,7 +253,7 @@ Motor bleibt EIN bis Schritt 7 der Hauptsequenz ihn abschaltet.
 
 ```mermaid
 sequenceDiagram
-    participant Seq as sequence_open_roof
+    participant Seq as sequence_move
     participant PH1 as logical_power_h1
     participant MO as logical_motor_open
     participant R as phys_relay_X
@@ -418,7 +420,7 @@ flowchart TD
     A4{"cfg_unknown_policy ==\ntreat_as_open?"}
     UCHK{"any unsafe_input_1..4\n== armed?"}
     SKIP(["überspringen"])
-    AUTOCLOSE(["sequence_close_roof ausführen\nDanach alarm = Auto-Close: Unsafe!\n(nur wenn die Sequenz keinen Fehler-Alarm gesetzt hat)"])
+    AUTOCLOSE(["request_move(close, auto_close) ausführen\nDanach alarm = Auto-Close: Unsafe!\n(nur wenn die Sequenz keinen Fehler-Alarm gesetzt hat)"])
 
     TICK --> A1
     A1 -->|nein| SKIP
@@ -446,8 +448,8 @@ Polling-Takt.
 flowchart TD
     ESIN(["logical_estop\nwird aktiv\n(auch beim Booten)"])
     WBIN(["Wandtaster wird aktiv\n(nur im Betrieb, nicht beim Booten)"])
-    WBO(["sequence_open_roof\nauslösen"])
-    WBC(["sequence_close_roof\nauslösen"])
+    WBO(["request_move(open)\nauslösen"])
+    WBC(["request_move(close)\nauslösen"])
     ESTOP_ACT["estop_triggered:\nestop_locked = true\nstop_all_motors\nalarm = E-STOP ACTIVE\nstatus = STOPPED"]
     LOCKED["Alle weiteren Open/Close-Anfragen\nblockiert (PRE-STEP-Check)"]
     RESET{"Reset E-STOP\nButton gedrückt?"}
@@ -486,7 +488,7 @@ Aufgerufen von: Cover-Stop-Action, E-STOP Handler, PRE-STEP der Sequenzen (Gegen
 ```mermaid
 flowchart TD
     START(["stop_all_motors"])
-    SCRIPTS["script.stop:\nsequence_open_roof\nsequence_close_roof\nsequence_warning_siren\nHooks drive_abort_open / drive_abort_close\n(start_motors_*, bei Impuls auch impulse_*)"]
+    SCRIPTS["script.stop:\nsequence_move\nsequence_warning_siren\nHooks drive_abort_open / drive_abort_close\n(start_motors_*, bei Impuls auch impulse_*)"]
     RELAYS["switch.turn_off:\nmotor_open, motor_open_2\nmotor_close, motor_close_2\npower_h1, power_h2\nsiren"]
     FLAGS["roof_moving = false"]
     STATUS{"Aktueller Status?"}
@@ -513,8 +515,8 @@ Verzögerung wie beim Start, danach 500 ms Ruhe.
 | Aufruf | `new_dir` | Wirkung |
 |---|---|---|
 | `stop_all_motors` (Stop, E-STOP) | 0 | Impuls, wenn die Hälfte läuft |
-| PRE-STEP von `sequence_open_roof` | 1 | Impuls nur, wenn die Hälfte **schließt** |
-| PRE-STEP von `sequence_close_roof` | -1 | Impuls nur, wenn die Hälfte **öffnet** |
+| PRE-STEP von `sequence_move` beim Öffnen (`dir = 1`) | 1 | Impuls nur, wenn die Hälfte **schließt** |
+| PRE-STEP von `sequence_move` beim Schließen (`dir = -1`) | -1 | Impuls nur, wenn die Hälfte **öffnet** |
 
 Es wird **kein** Impuls gesendet, wenn die Hälfte schon am Endschalter steht (der Antrieb hält selbst an, ein Impuls
 würde einen Toggle-Antrieb wieder starten), wenn die Hälfte nicht gestartet wurde (z. B. Stagger-Wartezeit) oder

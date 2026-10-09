@@ -14,4 +14,7 @@ binary_sensor:
     on_press:
       then:
         - lambda: 'ESP_LOGI("input", "Wall button OPEN pressed");'
-        - script.execute: sequence_open_roof
+        - script.execute:
+            id: request_move
+            dir: 1
+            auto_close: false

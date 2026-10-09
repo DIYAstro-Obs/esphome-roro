@@ -15,5 +15,6 @@ binary_sensor:
       then:
         - lambda: 'ESP_LOGI("input", "Wall button CLOSE pressed");'
         - script.execute:
-            id: sequence_close_roof
+            id: request_move
+            dir: -1
             auto_close: false
