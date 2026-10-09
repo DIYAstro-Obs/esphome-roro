@@ -194,8 +194,8 @@ The file is one flat list of keys; every key has to be present (the shipped file
 |-----|--------|-------------|
 | `name` | text | Device name (`<name>.local`, name in ESPHome and Home Assistant) |
 | `log_level` | `DEBUG` `INFO` `WARN` | Log level (`WARN` for production) |
-| `hardware` | `kincony_kc868_a8` | Board: `esphome-roro/hardware/hw_<hardware>.yaml` and `..._pins.yaml` |
-| `network` | `ethernet` `wifi` | Network (see "Network") |
+| `hardware` | `kincony_kc868_a8` `esp32_relay_x2` | Board: `esphome-roro/hardware/hw_<hardware>.yaml` and `..._pins.yaml` (see "Hardware") |
+| `network` | `ethernet` `wifi` | Network (see "Network"); `esp32_relay_x2` has no Ethernet |
 | `ina219` | `true` `false` | INA219 current sensor on the I2C bus |
 | `debounce_limit_ms` | time | Debounce of the inputs (default `50ms`) |
 | `roof_mode` | `single` `dual_sync` `dual_stagger` | See below |
@@ -203,7 +203,7 @@ The file is one flat list of keys; every key has to be present (the shipped file
 | `limit_logic_open`, `limit_logic_close` | `primary` `aux` `or` `and` | See "Limit Switch Logic" |
 | `relay_*`, `input_*`, `nc_inputs` | number, `none`, list | The wiring, see "Wiring" |
 
-**Examples** for the KC868-A8 are in `esphome-roro/config/examples/`: `kc868-a8_two-halves-relay.yaml` (two halves, H-bridge relays, shared power relay, siren, aux switches, NC E-STOP), `kc868-a8_single-impulse-toggle.yaml` (one half, garage-door style toggle drive with aux limit switches) and `kc868-a8_minimal.yaml`. Copy one over `roro-config.yaml` and adjust it. `.\scripts\check.ps1` compiles every example.
+**Examples** for the KC868-A8 are in `esphome-roro/config/examples/`: `kc868-a8_two-halves-relay.yaml` (two halves, H-bridge relays, shared power relay, siren, aux switches, NC E-STOP), `kc868-a8_single-impulse-toggle.yaml` (one half, garage-door style toggle drive with aux limit switches) and `kc868-a8_minimal.yaml`. For the small ESP32 relay board there is `esp32-relay-x2_minimal.yaml` (one half, two limit switches, two unsafe inputs, WiFi). Copy one over `roro-config.yaml` and adjust it. `.\scripts\check.ps1` compiles every example.
 
 ---
 
@@ -325,6 +325,8 @@ The global action `cfg_unsafe_action` defines what happens when any armed unsafe
 | `auto_close` | If the roof is open and an unsafe input becomes armed, close automatically |
 | `prevent_and_close` | Both: prevent opening and auto-close if open |
 
+**The default of a new controller is `none`:** an unsafe input is displayed, but the roof neither stays closed nor closes by itself until you set the action in Home Assistant (device, *Configuration*, `Unsafe Condition Action`). The choice is stored in the controller and survives a restart.
+
 ---
 
 ### Unknown State Policy (`cfg_unknown_policy`)
@@ -360,14 +362,35 @@ Earlier versions chose the relays and inputs in Home Assistant (the selects `Mot
 
 ## Hardware
 
-Designed for **KinCony KC868-A8**:
+The board is chosen with `hardware:` in `esphome-roro/config/roro-config.yaml`. A board only provides its inputs and relays (`phys_input_N`, `phys_relay_N`) in `esphome-roro/hardware/`; the roof logic is the same for every board.
+
+### KinCony KC868-A8 (`kincony_kc868_a8`)
+
 - ESP32 with LAN8720 Ethernet
 - 8x digital inputs via PCF8574 I2C expander
 - 8x relay outputs via PCF8574 I2C expander
 
+### ESP32 Relay X2 (`esp32_relay_x2`), the small first setup
+
+"ESP32_Relay_X2" of LC Technology and boards sold under that name: ESP32-WROOM-32E, two 10 A relays, **WiFi only** (`network: wifi`), no I2C bus. The board has no isolated inputs, so the four inputs are free header GPIOs (the header is labelled on the back of the board):
+
+| In `roro-config.yaml` | GPIO | Used by the example |
+|-----------------------|------|---------------------|
+| relay `0` / `1` | 16 / 17 (active high) | motor open / close |
+| input `0` / `1` | 32 / 33 | limit switch open / close |
+| input `2` / `3` | 25 / 26 | unsafe input 1 / 2 |
+
+An input is active when a contact pulls it to GND (internal pull-up). The example `esphome-roro/config/examples/esp32-relay-x2_minimal.yaml` wires one roof half with two limit switches and two unsafe inputs; everything else is `none` and does not exist.
+
+Mind before wiring:
+- The inputs are **not isolated** and the internal pull-up is weak: for a long cable add an external pull-up (1 to 10 kOhm to 3.3 V) or use an optocoupler.
+- Wire the limit switches **additionally in series into the motor supply**, so that the motor stops even when the software does not.
+- The board has no E-STOP input. Treat it as a bench setup until you have added an external emergency stop.
+- A new controller does nothing on an unsafe input until you set `Unsafe Condition Action` (see "Unsafe Inputs").
+
 ## Network
 
-The controller uses Ethernet by default (KinCony KC868-A8, DHCP). To use WiFi instead, set `network: wifi` in `esphome-roro/config/roro-config.yaml` and add `wifi_ssid` and `wifi_password` to your `secrets.yaml`. The WiFi signal and IP diagnostics are included automatically. Ethernet and WiFi cannot be active at the same time (ESPHome rejects the configuration), the setting selects exactly one.
+The controller uses Ethernet by default (KinCony KC868-A8, DHCP); the ESP32 Relay X2 has no Ethernet and needs `network: wifi`. To use WiFi instead, set `network: wifi` in `esphome-roro/config/roro-config.yaml` and add `wifi_ssid` and `wifi_password` to your `secrets.yaml`. The WiFi signal and IP diagnostics are included automatically. Ethernet and WiFi cannot be active at the same time (ESPHome rejects the configuration), the setting selects exactly one.
 
 For a fixed IP address, either reserve one in your router or enable the commented `manual_ip` block in the network file and add `static_ip`, `gateway` and `subnet` to your `secrets.yaml`.
 
