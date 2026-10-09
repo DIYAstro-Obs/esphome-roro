@@ -19,7 +19,8 @@ The host platform only builds on Linux. On Windows use WSL (Ubuntu), the manuall
 
 ```powershell
 .\scripts\check.ps1                 # firmware compile (ethernet + wifi), the example configs and simulation tests
-.\scripts\check.ps1 -TestsOnly      # only the simulation tests (~3 min)
+.\scripts\check.ps1 -TestsOnly      # only the simulation tests (the full run, about 40 min)
+.\scripts\check.ps1 -Quick          # only the tests of the default and the first-throw installation (about 13 min)
 .\scripts\check.ps1 -FirmwareOnly   # only the firmware compile
 .\scripts\check.ps1 -TestsOnly -k estop   # everything else goes to pytest
 ```
@@ -31,7 +32,9 @@ the repository to `~/.cache/roro-checks` inside WSL (builds on `/mnt/c` are slow
 environment in `~/.cache/roro-venv` and never copies `secrets.yaml` or `*.secrets`. The optional
 `WSL_DISTRO` entry in `scripts/deployconf.secrets` selects the distribution.
 
-**Linux / WSL directly:** `python3 tests/run_checks.py [--tests-only|--firmware-only] [pytest args]`,
+**Quick run:** `-Quick` (`--quick`, environment variable `RORO_QUICK=1`) runs only what uses the default installation (`QUICK_BUILDS` in `profiles.py`: layout `full` and the first-throw layout `lite`); every other test is skipped before its build is compiled. It is meant for the daily loop; the full run stays what counts before a release.
+
+**Linux / WSL directly:** `python3 tests/run_checks.py [--tests-only|--quick|--firmware-only] [pytest args]`,
 or manually: `pip install -r tests/requirements.txt && python -m pytest`.
 
 The simulation uses port 6053, run only one pytest process at a time. The first run compiles one build per configuration (about 27, at most `RORO_BUILD_JOBS` = 4 in parallel because each compile needs a gigabyte or two); later runs reuse the cached builds. A full run compiles all builds up front; a run with few tests (`-k ...`) compiles only the builds its tests ask for.

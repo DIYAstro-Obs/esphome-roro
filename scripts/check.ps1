@@ -6,6 +6,8 @@
 # Usage:
 #   .\check.ps1                  firmware compile + simulation tests
 #   .\check.ps1 -TestsOnly       only the simulation tests
+#   .\check.ps1 -Quick           only the tests of the default and the first-throw installation (minutes, not
+#                                the ~40 of the full run; the full run stays what counts before a release)
 #   .\check.ps1 -FirmwareOnly    only the firmware compile
 #   .\check.ps1 -k estop         everything else is passed to pytest
 #
@@ -17,6 +19,7 @@
 param(
     [switch]$TestsOnly,
     [switch]$FirmwareOnly,
+    [switch]$Quick,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$PytestArgs
 )
@@ -54,6 +57,7 @@ if ($wslRepo -eq "") {
 $flags = @()
 if ($TestsOnly) { $flags += "--tests-only" }
 if ($FirmwareOnly) { $flags += "--firmware-only" }
+if ($Quick) { $flags += "--quick" }
 
 Write-Host "=========================================" -ForegroundColor Cyan
 Write-Host "[*] Checks in WSL: $wslRepo" -ForegroundColor Cyan

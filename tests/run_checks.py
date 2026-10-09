@@ -13,6 +13,8 @@ are installed into a virtual environment at ~/.cache/roro-venv.
 Usage:
   run_checks.py                      firmware and tests
   run_checks.py --tests-only         only the simulation tests
+  run_checks.py --quick              only the tests of the default and the first-throw installation (minutes);
+                                     the full run stays what counts before a release
   run_checks.py --firmware-only      only the firmware compile
   run_checks.py -k estop             everything after the options goes to pytest
 
@@ -20,6 +22,7 @@ Exit code: 0 all passed, 1 a check failed, 2 the environment is not ready.
 """
 import argparse
 import hashlib
+import os
 import pathlib
 import shutil
 import subprocess
@@ -157,9 +160,16 @@ def main() -> int:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--tests-only", action="store_true", help="only the simulation tests")
     parser.add_argument("--firmware-only", action="store_true", help="only the firmware compile")
+    parser.add_argument("--quick", action="store_true",
+                        help="only the tests of the default and the first-throw installation (implies --tests-only)")
     args, pytest_args = parser.parse_known_args()
     if args.tests_only and args.firmware_only:
         parser.error("--tests-only and --firmware-only exclude each other")
+    if args.quick:
+        if args.firmware_only:
+            parser.error("--quick and --firmware-only exclude each other")
+        args.tests_only = True
+        os.environ["RORO_QUICK"] = "1"  # read by tests/profiles.py
     if not sys.platform.startswith("linux"):
         say("[!] run this inside WSL / on Linux (scripts/check.ps1 does that for you)")
         return 2

@@ -9,10 +9,17 @@ The builds the tests use are listed in BUILDS (compiled once, in parallel, at th
 a Profile whose build is not listed is refused when it is created.
 """
 import dataclasses
+import os
 from dataclasses import dataclass
+
+import pytest
 
 import wiring
 from wiring import CONTROLS, ROOF_MODES
+
+# quick run (scripts/check.ps1 -Quick): only the tests whose profile is one of QUICK_BUILDS run, the others are
+# skipped before their build is compiled. The full run stays what counts before a release.
+QUICK = os.environ.get("RORO_QUICK") == "1"
 
 
 @dataclass(frozen=True)
@@ -86,9 +93,13 @@ BUILDS = sorted(
         + [(roof, "relay", "primary", "nclimits") for roof in _LOGIC_ROOFS]
         # E-STOP and wall button wired normally closed
         + [("single", "relay", "primary", "ncctl")]
+        # the first-throw installation: motors, primary limit switches, unsafe inputs 1 and 2
+        + [("single", "relay", "primary", "lite")]
     )
 )
 DEFAULT_BUILD = ("single", "relay", "primary", "full")
+# what the quick run builds and runs: the default installation and the first-throw installation
+QUICK_BUILDS = [DEFAULT_BUILD, ("single", "relay", "primary", "lite")]
 
 # --- the profiles of the tests -------------------------------------------------------------------
 SINGLE = Profile("single", "single")
@@ -99,6 +110,7 @@ STAGGER = Profile("dual_stagger", "dual_stagger")
 SPARSE = replace(SINGLE, id="single-sparse", layout="sparse")  # motors and primary limit switches only
 NOLIMITS = replace(SINGLE, id="single-nolimits", layout="nolimits")  # no limit switches
 NCCTL = replace(SINGLE, id="single-ncctl", layout="ncctl")  # E-STOP and wall button wired normally closed
+LITE = replace(SINGLE, id="single-lite", layout="lite")  # the first throw: motors, limits, unsafe inputs 1 and 2
 
 ALL_PROFILES = [
     Profile(f"{roof}-{control}" if control != "relay" else roof, roof, control)
@@ -118,6 +130,8 @@ async def apply_profile(
 
     The wiring is part of the profile (compiled in); this sets the operating values for fast tests.
     """
+    if QUICK and profile.build not in QUICK_BUILDS:
+        pytest.skip("not part of the quick run (scripts/check.ps1 -Quick)")
     await r.use(profile)  # the program with this roof mode, drive, limit logic and wiring compiled in
 
     # Test-friendly timing. The firmware defaults are production values (5 s warning, 60 s travel
@@ -139,6 +153,10 @@ async def apply_profile(
         await r.number("Unsafe 1 Arm Delay", 0)
         await r.number("Unsafe 1 Cooldown", 0)
         await r.sim_input(wiring.MOUNT_INPUT, True)  # mount parked (only matters when "Require Mount Parked" is on)
+    elif profile.layout == "lite":
+        for n in wiring.LITE_UNSAFE:
+            await r.number(f"Unsafe {n} Arm Delay", 0)
+            await r.number(f"Unsafe {n} Cooldown", 0)
     await r.select("Unsafe Condition Action", unsafe_action)
 
     if mark_closed:

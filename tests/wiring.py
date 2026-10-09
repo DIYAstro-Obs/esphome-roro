@@ -18,13 +18,15 @@ Layouts:
   auxonly   motors and aux limit switches only (primary switches not wired)
   nclimits  motors and primary limit switches, wired normally closed
   ncctl     motors, primary limit switches and all functions, E-STOP and wall button wired normally closed
+  lite      the first-throw installation (two relays, four inputs): motors, primary limit switches and the
+            unsafe inputs 1 and 2, nothing else (no E-STOP, siren, power relay, mount parked, wall buttons, aux)
 """
 
 ROOF_MODES = ("single", "dual_sync", "dual_stagger")
 # relay: one relay per direction (relay drive); pair: impulse drive with a relay per direction;
 # toggle: impulse drive with one relay per half that toggles
 CONTROLS = ("relay", "pair", "toggle")
-LAYOUTS = ("full", "sparse", "nolimits", "auxonly", "nclimits", "ncctl")
+LAYOUTS = ("full", "sparse", "nolimits", "auxonly", "nclimits", "ncctl", "lite")
 
 # inputs / relays of the functions
 ESTOP_INPUT = 4
@@ -36,9 +38,10 @@ UNSAFE_INPUT = {1: 5, 2: 8, 3: 9, 4: 10}
 SIREN_RELAY = 6
 AUX_RELAY = {1: 7, 2: 8}
 
-PRIMARY_LIMITS = {"full", "sparse", "nclimits", "ncctl"}
+PRIMARY_LIMITS = {"full", "sparse", "nclimits", "ncctl", "lite"}
 AUX_LIMITS = {"full", "auxonly"}
 FUNCTIONS = {"full", "nolimits", "ncctl"}  # E-STOP, rain, mount, wall buttons, siren, aux, power relays
+LITE_UNSAFE = (1, 2)  # the unsafe inputs the layout "lite" wires
 
 # every key of roro-config.yaml that is a relay or an input
 RELAY_KEYS = (
@@ -95,6 +98,9 @@ def config_keys(roof_mode: str, control: str, layout: str) -> dict:
         keys["input_mount_parked"] = MOUNT_INPUT
         for n, pin in UNSAFE_INPUT.items():
             keys[f"input_unsafe_{n}"] = pin
+    if layout == "lite":
+        for n in LITE_UNSAFE:
+            keys[f"input_unsafe_{n}"] = UNSAFE_INPUT[n]
     return keys
 
 

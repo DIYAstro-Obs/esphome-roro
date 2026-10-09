@@ -11,7 +11,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 sys.path.insert(0, str(pathlib.Path(__file__).parent / "sim"))
 
 import build_sim  # noqa: E402
-from profiles import BUILDS, DEFAULT_BUILD  # noqa: E402
+from profiles import BUILDS, DEFAULT_BUILD, QUICK, QUICK_BUILDS  # noqa: E402
 from roro import Roro  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -65,14 +65,16 @@ def sim_programs(request):
     if not sys.platform.startswith("linux"):
         pytest.skip("the ESPHome host platform only builds on Linux (use WSL or CI)")
     programs = Programs()
-    if len(request.session.items) >= WARM_UP_TESTS:
+    # the quick run builds only its two installations, a full run all builds, a small run (-k ...) none up front
+    warm_up = QUICK_BUILDS if QUICK else (BUILDS if len(request.session.items) >= WARM_UP_TESTS else [])
+    if warm_up:
         # every compile needs a gigabyte or two (g++ on a 600 KB main.cpp): a dozen at once exhausts a 16 GB VM
-        workers = max(1, min(len(BUILDS), int(os.environ.get("RORO_BUILD_JOBS", "4"))))
+        workers = max(1, min(len(warm_up), int(os.environ.get("RORO_BUILD_JOBS", "4"))))
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-            errors = [e for e in pool.map(compile_build, BUILDS) if e]
+            errors = [e for e in pool.map(compile_build, warm_up) if e]
         if errors:
             pytest.fail("compiling the simulation failed:\n" + "\n".join(errors))
-        programs.update({build: str(program_path(build)) for build in BUILDS})
+        programs.update({build: str(program_path(build)) for build in warm_up})
     return programs
 
 
