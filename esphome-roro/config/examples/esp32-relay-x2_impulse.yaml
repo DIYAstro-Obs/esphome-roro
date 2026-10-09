@@ -1,0 +1,73 @@
+# =========================================================
+# EXAMPLE: ESP32 Relay X2 (LC Technology) with a garage-door style linear drive (impulse drive)
+# One roof half, two relays that each give a pulse (open / close), two limit switches that are HIGH at the stop.
+#
+# Copy this file over esphome-roro/config/roro-config.yaml. WiFi only: wifi_ssid / wifi_password go into secrets.yaml.
+#
+# Relays   0 / 1   pulse "open" / pulse "close" to the drive (GPIO16 / GPIO17)
+# Inputs   0 / 1   limit switch open / close (GPIO32 / GPIO33), HIGH when the roof stands on the switch
+#
+# How it runs: a pulse on the relay of the direction starts the drive, it then runs by itself until its own end stop. The
+# controller waits for the limit switch (or the travel time) and reports the roof OPEN / CLOSED.
+# In Home Assistant (device, Configuration) set:
+#   Impulse Duration (Half 1)   length of the pulse, 100 to 2000 ms (1000 to 2000 for a pulse of 1 to 2 seconds)
+#   Travel Time Open / Close    a little longer than the real travel (only the fallback when no limit switch reports)
+#   Warning Delay               default 5 s of waiting before every movement (the siren would sound); 0 = start at once
+#   Unsafe Condition Action     default `none`; wire unsafe inputs (input_unsafe_1 / 2 below) before you set auto_close
+#
+# Inputs 0 and 1 are listed in nc_inputs because the limit switches are HIGH at the stop: the logic is inverted, so
+# "on" means "the roof stands on this switch". The idle level of the input has to be LOW: the internal pull-up of the
+# board holds an input high, so add an external pull-down (4.7 to 10 kOhm from the input to GND) or use a sensor that
+# drives its output low by itself. The inputs take 3.3 V at most; for 12 / 24 V use a voltage divider or an optocoupler.
+#
+# The stop of the controller (Stop button, E-STOP, reversing) is a pulse on the relay of the running direction; whether
+# the drive understands it as a stop depends on the drive. Cut the motor power with an emergency stop outside the controller.
+# =========================================================
+name: ha-roro-controller
+log_level: INFO
+hardware: esp32_relay_x2
+network: wifi
+ina219: false
+debounce_limit_ms: 50ms
+
+roof_mode: single
+drive: impulse
+limit_logic_open: primary
+limit_logic_close: primary
+
+relay_open_h1: 0
+relay_close_h1: 1
+relay_open_h2: none
+relay_close_h2: none
+relay_power_h1: none
+relay_power_h2: none
+relay_siren: none
+
+relay_aux_1: none
+relay_aux_2: none
+relay_aux_3: none
+relay_aux_4: none
+relay_aux_5: none
+relay_aux_6: none
+relay_aux_7: none
+relay_aux_8: none
+
+input_limit_open_h1: 0
+input_limit_close_h1: 1
+input_limit_open_aux_h1: none
+input_limit_close_aux_h1: none
+input_limit_open_h2: none
+input_limit_close_h2: none
+input_limit_open_aux_h2: none
+input_limit_close_aux_h2: none
+
+input_estop: none
+input_wall_open: none
+input_wall_close: none
+input_mount_parked: none
+input_unsafe_1: none          # free inputs 2 and 3 (GPIO25 / GPIO26) for rain, wind, ...
+input_unsafe_2: none
+input_unsafe_3: none
+input_unsafe_4: none
+
+nc_inputs: [0, 1]

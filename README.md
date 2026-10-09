@@ -203,7 +203,7 @@ The file is one flat list of keys; every key has to be present (the shipped file
 | `limit_logic_open`, `limit_logic_close` | `primary` `aux` `or` `and` | See "Limit Switch Logic" |
 | `relay_*`, `input_*`, `nc_inputs` | number, `none`, list | The wiring, see "Wiring" |
 
-**Examples** for the KC868-A8 are in `esphome-roro/config/examples/`: `kc868-a8_two-halves-relay.yaml` (two halves, H-bridge relays, shared power relay, siren, aux switches, NC E-STOP), `kc868-a8_single-impulse-toggle.yaml` (one half, garage-door style toggle drive with aux limit switches) and `kc868-a8_minimal.yaml`. For the small ESP32 relay board there is `esp32-relay-x2_minimal.yaml` (one half, two limit switches, two unsafe inputs, WiFi). Copy one over `roro-config.yaml` and adjust it. `.\scripts\check.ps1` compiles every example.
+**Examples** for the KC868-A8 are in `esphome-roro/config/examples/`: `kc868-a8_two-halves-relay.yaml` (two halves, H-bridge relays, shared power relay, siren, aux switches, NC E-STOP), `kc868-a8_single-impulse-toggle.yaml` (one half, garage-door style toggle drive with aux limit switches) and `kc868-a8_minimal.yaml`. For the small ESP32 relay board there are `esp32-relay-x2_minimal.yaml` (one half, relay drive, two limit switches, two unsafe inputs, WiFi) and `esp32-relay-x2_impulse.yaml` (a garage-door style linear drive with one pulse relay per direction and limit switches that are HIGH at the stop). Copy one over `roro-config.yaml` and adjust it. `.\scripts\check.ps1` compiles every example.
 
 ---
 
