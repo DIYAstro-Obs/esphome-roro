@@ -119,6 +119,13 @@ ALL_PROFILES = [
 ]
 
 
+def skip_in_quick_run(profile: Profile) -> None:
+    """In the quick run (scripts/check.ps1 -Quick) a test whose profile is not one of QUICK_BUILDS is skipped before
+    its build is compiled."""
+    if QUICK and profile.build not in QUICK_BUILDS:
+        pytest.skip("not part of the quick run (scripts/check.ps1 -Quick)")
+
+
 async def apply_profile(
     r,
     profile: Profile,
@@ -130,24 +137,26 @@ async def apply_profile(
 
     The wiring is part of the profile (compiled in); this sets the operating values for fast tests.
     """
-    if QUICK and profile.build not in QUICK_BUILDS:
-        pytest.skip("not part of the quick run (scripts/check.ps1 -Quick)")
+    skip_in_quick_run(profile)
     await r.use(profile)  # the program with this roof mode, drive, limit logic and wiring compiled in
 
     # Test-friendly timing. The firmware defaults are production values (5 s warning, 60 s travel
     # time, 10 s unsafe arming delay, 60 s cooldown) and would make every scenario slow.
-    await r.number("Warning Delay", 0)
-    await r.number("Stagger Delay (2nd Half)", 0)
-    await r.number("Power Relay Delay", 0)
-    await r.number("Impulse Duration (Half 1)", 300)
-    await r.number("Impulse Duration (Half 2)", 300)
-    for name in (
-        "Travel Time Open (Half 1)",
-        "Travel Time Close (Half 1)",
-        "Travel Time Open (Half 2)",
-        "Travel Time Close (Half 2)",
+    # An installation only has the operating values its wiring needs (no Stagger Delay without the stagger mode, ...).
+    for name, value in (
+        ("Warning Delay", 0),
+        ("Stagger Delay (2nd Half)", 0),
+        ("Power Relay Delay", 0),
+        ("Impulse Duration (Half 1)", 300),
+        ("Impulse Duration (Half 2)", 300),
+        # the roof model needs 3 s for a full travel
+        ("Travel Time Open (Half 1)", 5),
+        ("Travel Time Close (Half 1)", 5),
+        ("Travel Time Open (Half 2)", 5),
+        ("Travel Time Close (Half 2)", 5),
     ):
-        await r.number(name, 5)  # the roof model needs 3 s for a full travel
+        if r.has("number", name):
+            await r.number(name, value)
 
     if profile.functions:
         await r.number("Unsafe 1 Arm Delay", 0)
@@ -157,7 +166,10 @@ async def apply_profile(
         for n in wiring.LITE_UNSAFE:
             await r.number(f"Unsafe {n} Arm Delay", 0)
             await r.number(f"Unsafe {n} Cooldown", 0)
-    await r.select("Unsafe Condition Action", unsafe_action)
+    if r.has("select", "Unsafe Condition Action"):  # only with an unsafe input wired
+        await r.select("Unsafe Condition Action", unsafe_action)
+    else:
+        assert unsafe_action == "none", f"profile {profile.id!r} wires no unsafe input: {unsafe_action!r} cannot be set"
 
     if mark_closed:
         await r.press("Override: Mark Roof as CLOSED")

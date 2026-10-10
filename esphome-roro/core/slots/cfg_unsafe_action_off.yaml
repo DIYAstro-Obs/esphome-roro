@@ -1,0 +1,17 @@
+# =========================================================
+# SLOT: "Unsafe Condition Action" without an unsafe input (stand-in, no entity in Home Assistant)
+# Included with: nothing
+#
+# Always `none`: with no unsafe input nothing can be armed, so the logic never acts on it.
+# =========================================================
+select:
+  - id: cfg_unsafe_action
+    platform: template
+    internal: true
+    options:
+      - "none"
+      - "prevent_open"
+      - "auto_close"
+      - "prevent_and_close"
+    optimistic: true
+    initial_option: "none"

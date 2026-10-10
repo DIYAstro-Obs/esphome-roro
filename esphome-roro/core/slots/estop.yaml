@@ -18,3 +18,21 @@ binary_sensor:
     on_press:
       then:
         - script.execute: estop_triggered
+
+# Clears the lockout of the E-STOP (only exists with an E-STOP input: without one nothing can lock the controller)
+button:
+  - platform: template
+    name: "Reset E-STOP Lockout"
+    icon: "mdi:lock-reset"
+    on_press:
+      # The lock stays while the E-STOP input is still active (button pressed / NC loop open)
+      - if:
+          condition:
+            lambda: 'return id(logical_estop).state;'
+          then:
+            - lambda: |-
+                ESP_LOGW("estop", "Reset refused: E-STOP input is still active");
+                id(alarm_observatory).publish_state("E-STOP ACTIVE: release the E-STOP first");
+          else:
+            - lambda: 'id(estop_locked) = false;'
+            - lambda: 'id(set_roof_state).execute(RS_STOPPED);'

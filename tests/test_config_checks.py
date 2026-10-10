@@ -128,8 +128,8 @@ def test_the_examples_are_valid(tmp_path, example):
 
 
 def has_entity(output: str, name: str) -> bool:
-    """The resolved configuration lists an entity with exactly this name."""
-    return f"name: {name}\n" in output
+    """The resolved configuration lists an entity with exactly this name (a name with a colon is quoted)."""
+    return any(f"name: {quote}{name}{quote}\n" in output for quote in ("", "'", '"'))
 
 
 def test_a_function_that_is_not_wired_has_no_entity(tmp_path):
@@ -197,3 +197,62 @@ def test_the_esp32_relay_board_example_has_the_entities_of_the_first_throw(tmp_p
         assert has_entity(output, name), name
     for name in ("Motor Open (Half 2)", "Unsafe Input 3", "E-Stop", "Mount Parked", "Auxiliary Switch 1", "Limit Open Aux (Half 1)"):
         assert not has_entity(output, name), name
+
+
+OPERATING_VALUES = [
+    "Warning Delay",
+    "Travel Time Open (Half 1)",
+    "Travel Time Close (Half 1)",
+    "Travel Time Open (Half 2)",
+    "Travel Time Close (Half 2)",
+    "Stagger Delay (2nd Half)",
+    "Impulse Duration (Half 1)",
+    "Impulse Duration (Half 2)",
+    "Power Relay Delay",
+    "Enable Warning Siren",
+    "Require Mount Parked",
+    "Require Mount Parked for Auto-Close",
+    "Unsafe Condition Action",
+    "Watchdog: Unknown State Policy",
+]
+
+
+def test_an_installation_only_has_the_operating_values_it_needs(tmp_path):
+    """One half, impulse drive, no siren, no power relay, no mount input, no unsafe input: five values."""
+    example = REPO / "esphome-roro/config/examples/esp32-relay-x2_impulse.yaml"
+    code, output = run_config(tmp_path, {}, base=example)
+    assert code == 0, output[:1500]
+    present = {name for name in OPERATING_VALUES if has_entity(output, name)}
+    assert present == {"Warning Delay", "Travel Time Open (Half 1)", "Travel Time Close (Half 1)", "Impulse Duration (Half 1)"}
+    assert not has_entity(output, "Reset E-STOP Lockout")  # no E-STOP input: nothing can lock the controller
+
+
+def test_a_relay_drive_has_no_impulse_duration_and_a_single_roof_no_second_half_values(tmp_path):
+    code, output = run_config(tmp_path, {})
+    assert code == 0, output[:1500]
+    for name in ("Impulse Duration (Half 1)", "Impulse Duration (Half 2)", "Travel Time Open (Half 2)", "Stagger Delay (2nd Half)"):
+        assert not has_entity(output, name), name
+    # the shipped configuration wires only the two motors and two limit switches
+    assert has_entity(output, "Warning Delay")
+    assert has_entity(output, "Travel Time Open (Half 1)")
+
+
+def test_a_fully_wired_installation_has_every_operating_value(tmp_path):
+    code, output = run_config(
+        tmp_path,
+        {
+            "roof_mode": "dual_stagger",
+            "drive": "impulse",
+            "relay_open_h2": 2,
+            "relay_close_h2": 3,
+            "relay_power_h1": 4,
+            "relay_siren": 6,
+            "input_mount_parked": 6,
+            "input_unsafe_1": 5,
+            "input_estop": 4,
+        },
+    )
+    assert code == 0, output[:1500]
+    for name in OPERATING_VALUES:
+        assert has_entity(output, name), name
+    assert has_entity(output, "Reset E-STOP Lockout")

@@ -59,7 +59,7 @@ async def test_without_the_siren_switch_the_warning_time_runs_silently(roro):
 
 async def test_the_siren_without_a_relay_only_delays(roro):
     await apply_profile(roro, SPARSE)
-    await roro.switch("Enable Warning Siren", True)  # no siren relay wired
+    assert not roro.has("switch", "Enable Warning Siren")  # no siren relay wired: no switch to enable it
     await roro.number("Warning Delay", 2)
     t0 = time.monotonic()
 
@@ -377,7 +377,7 @@ async def test_parking_is_not_checked_when_it_is_not_required(roro):
 
 async def test_an_unwired_mount_input_counts_as_parked(roro):
     await apply_profile(roro, SPARSE)  # no mount input wired
-    await roro.switch("Require Mount Parked", True)
+    assert not roro.has("switch", "Require Mount Parked")  # nothing to require: the mount counts as parked
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=25)
 

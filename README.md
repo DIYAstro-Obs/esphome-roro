@@ -37,8 +37,7 @@ esphome-roro/
     checks.yaml, checks/        # Wrong values in roro-config.yaml stop with a message that names the problem
   core/
     boot.yaml                   # Device name, compile-time constants (build flags), boot actions
-    config_common.yaml          # Operating values (timings, policies, safety switches)
-    slots/                      # One file per wired relay / input (motor, limit switch, E-STOP, unsafe input, ...)
+    slots/                      # One file per wired relay / input (motor, limit switch, E-STOP, unsafe input, ...) and per operating value (cfg_*.yaml)
     logic_observatory.yaml      # Roof control sequences, watchdog and cover entity
     drive_relay.yaml            # Drive module: motor relays (drive: relay)
     drive_impulse.yaml          # Drive module: impulse / garage door drive (drive: impulse)
@@ -291,6 +290,8 @@ A switch that is not wired does not take part: with only the primary switch wire
 
 Defaults apply to a freshly flashed device; every value you change is stored and survives a reboot.
 
+**A value only exists in Home Assistant when the installation needs it:** the travel times of half 1 and the warning delay are always there; the values of half 2 need `roof_mode` `dual_sync` or `dual_stagger`, the stagger delay `dual_stagger`, the impulse durations `drive: impulse`, the power relay delay a wired `relay_power_h1 / h2`, the siren switch `relay_siren`, the two mount parked switches `input_mount_parked`, `Unsafe Condition Action` and the unknown state policy at least one `input_unsafe_N`, and `Reset E-STOP Lockout` `input_estop`. The logic uses a fixed internal value (the default below) for a value that is not shown.
+
 | Setting | Range | Default | Description |
 |---------|-------|---------|-------------|
 | `cfg_travel_time_open_h1` | 5–300 s | 60 s | Measured travel time for H1 opening. Used as timeout. |
@@ -357,6 +358,8 @@ Up to 8 freely assignable relay outputs (`relay_aux_1 … 8` in `roro-config.yam
 Each has a configurable startup state (`Aux Switch N - Start ON`): if enabled, the relay is turned on automatically after boot.
 
 ## Migration from earlier versions
+
+From this version on the operating values (travel times, delays, impulse durations, ...) are only created for the functions the installation wires (see "Timing Settings"). The entities of a value that is not created any more stay behind in Home Assistant as unavailable and can be deleted.
 
 Earlier versions chose the relays and inputs in Home Assistant (the selects `Motor Open (Half 1)`, `Limit Open (Half 1)`, `E-Stop Input`, `Unsafe Input N`, `Auxiliary Switch N - Relay`, `Power Relay (Half N)`, `Siren-Horn Relay`, `Mount Parked Input`, `Wall Button ... Input` and the switches `Input N - Normally Closed`). They are gone: enter the wiring in `roro-config.yaml` (see "Wiring"). In Home Assistant the old entities stay behind as unavailable and can be deleted. The sensors `Limit ...`, `Unsafe Input N` and `Mount Parked` and the switches `Motor ...` and `Auxiliary Switch N` keep their names but exist only for what is wired. The limit options `always_on` / `always_off` do not exist any more. The operating values keep their names and values.
 

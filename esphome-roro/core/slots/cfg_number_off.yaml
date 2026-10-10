@@ -1,0 +1,16 @@
+# =========================================================
+# SLOT: operating value (number) the installation does not need (stand-in, no entity in Home Assistant)
+# Included with: id, min, max, step, initial
+#
+# The logic reads the value without asking whether it is shown; the stand-in keeps the id and holds `initial`
+# (the same value a new device starts with), it is neither stored nor visible.
+# =========================================================
+number:
+  - platform: template
+    id: ${id}
+    internal: true
+    min_value: ${min}
+    max_value: ${max}
+    step: ${step}
+    optimistic: true
+    initial_value: ${initial}

@@ -1,0 +1,20 @@
+# =========================================================
+# SLOT: "Unsafe Condition Action" (what an armed unsafe input does), shown in Home Assistant
+# Included with: nothing
+#
+# Only exists when at least one unsafe input is wired (stand-in: cfg_unsafe_action_off.yaml). The first option is the
+# default of a new device: `none` (an unsafe input is displayed, nothing else happens).
+# =========================================================
+select:
+  - id: cfg_unsafe_action
+    platform: template
+    name: "Unsafe Condition Action"
+    icon: "mdi:shield-alert"
+    entity_category: config
+    options:
+      - "none"
+      - "prevent_open"
+      - "auto_close"
+      - "prevent_and_close"
+    optimistic: true
+    restore_value: true

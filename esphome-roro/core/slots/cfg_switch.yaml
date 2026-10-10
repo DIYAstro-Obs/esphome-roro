@@ -1,0 +1,15 @@
+# =========================================================
+# SLOT: operating switch that is shown in Home Assistant
+# Included with: id, name, icon
+#
+# Off on a new device, stored in the controller. The stand-in for a switch that the installation does not
+# need is cfg_switch_off.yaml.
+# =========================================================
+switch:
+  - platform: template
+    id: ${id}
+    name: "${name}"
+    icon: "${icon}"
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF

@@ -1,0 +1,12 @@
+# =========================================================
+# SLOT: operating switch the installation does not need (stand-in, no entity in Home Assistant)
+# Included with: id
+#
+# The logic reads the switch without asking whether it is shown; the stand-in is always off.
+# =========================================================
+switch:
+  - platform: template
+    id: ${id}
+    internal: true
+    optimistic: true
+    restore_mode: ALWAYS_OFF

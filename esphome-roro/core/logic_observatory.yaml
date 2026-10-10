@@ -6,7 +6,7 @@
 # Hardware access exclusively via the logical_* entities of the slot files (core/slots/): relays are
 # switches, inputs are binary sensors that follow the input as it changes. What is wired is a compile-time
 # constant (roro_has_*, core/roro_config.h); an unwired signal is a stand-in that never reports anything.
-# Operating values via cfg_* entities (config_common).
+# Operating values via cfg_* entities (core/slots/cfg_*.yaml, bound in roro.yaml).
 # =========================================================
 
 # --- 1. STATUS DISPLAY ---
@@ -23,22 +23,6 @@ text_sensor:
 
 # --- 1b. BUTTONS ---
 button:
-  - platform: template
-    name: "Reset E-STOP Lockout"
-    icon: "mdi:lock-reset"
-    on_press:
-      # The lock stays while the E-STOP input is still active (button pressed / NC loop open)
-      - if:
-          condition:
-            lambda: 'return id(logical_estop).state;'
-          then:
-            - lambda: |-
-                ESP_LOGW("estop", "Reset refused: E-STOP input is still active");
-                id(alarm_observatory).publish_state("E-STOP ACTIVE: release the E-STOP first");
-          else:
-            - lambda: 'id(estop_locked) = false;'
-            - lambda: 'id(set_roof_state).execute(RS_STOPPED);'
-
   - platform: template
     name: "Override: Mark Roof as OPEN"
     icon: "mdi:arrow-up-circle"

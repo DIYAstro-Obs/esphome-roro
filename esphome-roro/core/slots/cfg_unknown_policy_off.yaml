@@ -1,0 +1,15 @@
+# =========================================================
+# SLOT: "Watchdog: Unknown State Policy" without an unsafe input (stand-in, no entity in Home Assistant)
+# Included with: nothing
+#
+# Always `treat_as_open` (the default): the watchdog only reads it after an unsafe input is armed.
+# =========================================================
+select:
+  - id: cfg_unknown_policy
+    platform: template
+    internal: true
+    options:
+      - "ignore"
+      - "treat_as_open"
+    optimistic: true
+    initial_option: "treat_as_open"

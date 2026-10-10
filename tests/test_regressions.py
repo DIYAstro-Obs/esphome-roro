@@ -7,9 +7,13 @@ BUG-3  The NC setting of an input was ignored for the E-STOP and the wall button
 """
 import pytest
 
-from profiles import DUAL_SYNC, NCCTL, NOLIMITS, SINGLE, apply_profile
+from profiles import ALL_PROFILES, DUAL_SYNC, NCCTL, NOLIMITS, SINGLE, apply_profile, skip_in_quick_run
 
 pytestmark = pytest.mark.slow
+
+# the installation that has every operating value (two halves, stagger, impulse drive, power relays, siren,
+# mount parked, unsafe inputs): a device only has the values its wiring needs
+EVERYTHING = next(p for p in ALL_PROFILES if p.id == "dual_stagger-pair")
 
 
 # --- supporting check: the reboot tests below rely on it -----------------------------------
@@ -45,6 +49,8 @@ async def test_documented_defaults_after_the_first_boot(roro, key):
     restoring template entities)."""
     domain, name = key
     expected = DEFAULTS[key]
+    skip_in_quick_run(EVERYTHING)
+    await roro.use(EVERYTHING)  # a new device without stored values, with every operating value
     if domain == "number":
         assert roro.value(domain, name) == pytest.approx(expected)
     else:
@@ -52,6 +58,8 @@ async def test_documented_defaults_after_the_first_boot(roro, key):
 
 
 async def test_changed_values_win_over_the_defaults_after_a_reboot(roro):
+    skip_in_quick_run(EVERYTHING)
+    await roro.use(EVERYTHING)
     await roro.number("Warning Delay", 7)
     await roro.number("Unsafe 2 Cooldown", 90)
     await roro.select("Watchdog: Unknown State Policy", "ignore")

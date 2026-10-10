@@ -12,8 +12,56 @@ packages:
   # Device name, compile-time constants, boot actions
   boot: !include core/boot.yaml
 
-  # Operating values (timings, policies, safety switches)
-  config_common: !include core/config_common.yaml
+  # --- operating values (timings, policies, safety switches) --------------------------------
+  # Shown in Home Assistant only when the installation needs them (core/slots/cfg_*.yaml); otherwise the
+  # same id is an internal stand-in with the value a new device would start with, because the logic reads
+  # id(cfg_...) directly.
+  cfg_warning_delay: !include
+    file: core/slots/cfg_number.yaml
+    vars: {id: cfg_warning_delay, name: "Warning Delay", icon: "mdi:bell-ring-outline", min: 0, max: 30, step: 1, unit: "s", initial: 5}
+  cfg_travel_time_open_h1: !include
+    file: core/slots/cfg_number.yaml
+    vars: {id: cfg_travel_time_open_h1, name: "Travel Time Open (Half 1)", icon: "mdi:arrow-up-bold", min: 5, max: 300, step: 1, unit: "s", initial: 60}
+  cfg_travel_time_close_h1: !include
+    file: core/slots/cfg_number.yaml
+    vars: {id: cfg_travel_time_close_h1, name: "Travel Time Close (Half 1)", icon: "mdi:arrow-down-bold", min: 5, max: 300, step: 1, unit: "s", initial: 60}
+  # second half
+  cfg_travel_time_open_h2: !include
+    file: core/slots/cfg_number${'' if roof_mode != 'single' else '_off'}.yaml
+    vars: {id: cfg_travel_time_open_h2, name: "Travel Time Open (Half 2)", icon: "mdi:arrow-up-bold-box-outline", min: 5, max: 300, step: 1, unit: "s", initial: 60}
+  cfg_travel_time_close_h2: !include
+    file: core/slots/cfg_number${'' if roof_mode != 'single' else '_off'}.yaml
+    vars: {id: cfg_travel_time_close_h2, name: "Travel Time Close (Half 2)", icon: "mdi:arrow-down-bold-box-outline", min: 5, max: 300, step: 1, unit: "s", initial: 60}
+  cfg_stagger_delay: !include
+    file: core/slots/cfg_number${'' if roof_mode == 'dual_stagger' else '_off'}.yaml
+    vars: {id: cfg_stagger_delay, name: "Stagger Delay (2nd Half)", icon: "mdi:timer-outline", min: 0, max: 30, step: 1, unit: "s", initial: 3}
+  # impulse drive
+  cfg_impulse_duration_h1: !include
+    file: core/slots/cfg_number${'' if drive == 'impulse' else '_off'}.yaml
+    vars: {id: cfg_impulse_duration_h1, name: "Impulse Duration (Half 1)", icon: "mdi:pulse", min: 100, max: 2000, step: 50, unit: "ms", initial: 500}
+  cfg_impulse_duration_h2: !include
+    file: core/slots/cfg_number${'' if drive == 'impulse' and roof_mode != 'single' else '_off'}.yaml
+    vars: {id: cfg_impulse_duration_h2, name: "Impulse Duration (Half 2)", icon: "mdi:pulse", min: 100, max: 2000, step: 50, unit: "ms", initial: 500}
+  # power relay
+  cfg_power_relay_delay: !include
+    file: core/slots/cfg_number${'' if relay_power_h1 != 'none' or relay_power_h2 != 'none' else '_off'}.yaml
+    vars: {id: cfg_power_relay_delay, name: "Power Relay Delay", icon: "mdi:timer-sand", min: 0, max: 10, step: 0.5, unit: "s", initial: 1}
+  # siren
+  cfg_enable_siren: !include
+    file: core/slots/cfg_switch${'' if relay_siren != 'none' else '_off'}.yaml
+    vars: {id: cfg_enable_siren, name: "Enable Warning Siren", icon: "mdi:alarm-bell"}
+  # mount parked input
+  cfg_require_parked: !include
+    file: core/slots/cfg_switch${'' if input_mount_parked != 'none' else '_off'}.yaml
+    vars: {id: cfg_require_parked, name: "Require Mount Parked", icon: "mdi:telescope"}
+  cfg_require_parked_auto_close: !include
+    file: core/slots/cfg_switch${'' if input_mount_parked != 'none' else '_off'}.yaml
+    vars: {id: cfg_require_parked_auto_close, name: "Require Mount Parked for Auto-Close", icon: "mdi:telescope"}
+  # unsafe inputs (at least one wired)
+  cfg_unsafe_action: !include
+    file: core/slots/cfg_unsafe_action${'' if [input_unsafe_1, input_unsafe_2, input_unsafe_3, input_unsafe_4] | reject('equalto', 'none') | list | length > 0 else '_off'}.yaml
+  cfg_unknown_policy: !include
+    file: core/slots/cfg_unknown_policy${'' if [input_unsafe_1, input_unsafe_2, input_unsafe_3, input_unsafe_4] | reject('equalto', 'none') | list | length > 0 else '_off'}.yaml
 
   # --- relay outputs -----------------------------------------------------------------------
   motor_open_h1: !include

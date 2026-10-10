@@ -1,0 +1,21 @@
+# =========================================================
+# SLOT: operating value (number) that is shown in Home Assistant
+# Included with: id, name, icon, min, max, step, unit, initial
+#
+# The value is stored in the controller (survives a restart) and starts with `initial` on a new device.
+# The stand-in for a value that the installation does not need is cfg_number_off.yaml.
+# =========================================================
+number:
+  - platform: template
+    id: ${id}
+    name: "${name}"
+    icon: "${icon}"
+    entity_category: config
+    min_value: ${min}
+    max_value: ${max}
+    step: ${step}
+    unit_of_measurement: "${unit}"
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: ${initial}

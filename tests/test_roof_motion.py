@@ -136,7 +136,7 @@ async def test_a_refused_command_never_makes_the_cover_move(roro):
 
 async def test_power_relay_delay_is_skipped_without_a_power_relay(roro):
     await apply_profile(roro, replace(SPARSE, id="dual_sync-sparse", roof_mode="dual_sync"))
-    await roro.number("Power Relay Delay", 2)  # no power relay is wired: nothing to wait for
+    assert not roro.has("number", "Power Relay Delay")  # no power relay is wired: nothing to wait for, no setting
 
     t0 = time.monotonic()
     roro.cover_open()
