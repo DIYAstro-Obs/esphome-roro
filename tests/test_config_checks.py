@@ -135,10 +135,11 @@ def has_entity(output: str, name: str) -> bool:
 def test_a_function_that_is_not_wired_has_no_entity(tmp_path):
     code, output = run_config(tmp_path, {})
     assert code == 0, output[:1500]
-    assert has_entity(output, "Limit Open (Half 1)")  # wired in the shipped configuration
-    assert has_entity(output, "Motor Open (Half 1)")
+    assert has_entity(output, "Limit Open")  # wired in the shipped configuration (one half: no "(Half 1)" suffix)
+    assert has_entity(output, "Motor Open")
     for name in (
-        "Limit Open Aux (Half 1)",
+        "Motor Open (Half 1)",
+        "Limit Open Aux",
         "Motor Open (Half 2)",
         "Unsafe Input 1",
         "Unsafe 1 Arm Delay",
@@ -179,6 +180,8 @@ def test_a_wired_function_has_its_entities(tmp_path):
         assert has_entity(output, name), name
     for name in ("Auxiliary Switch 2", "Unsafe Input 2", "Unsafe 2 Arm Delay", "Unsafe Input 4"):
         assert not has_entity(output, name), name
+    assert has_entity(output, "Motor Open (Half 1)")  # two halves: the suffix tells them apart
+    assert not has_entity(output, "Motor Open")
 
 
 def test_the_esp32_relay_board_example_has_the_entities_of_the_first_throw(tmp_path):
@@ -186,16 +189,16 @@ def test_the_esp32_relay_board_example_has_the_entities_of_the_first_throw(tmp_p
     code, output = run_config(tmp_path, {}, base=example)
     assert code == 0, output[:1500]
     for name in (
-        "Motor Open (Half 1)",
-        "Motor Close (Half 1)",
-        "Limit Open (Half 1)",
-        "Limit Close (Half 1)",
+        "Motor Open",
+        "Motor Close",
+        "Limit Open",
+        "Limit Close",
         "Unsafe Input 1",
         "Unsafe Input 2",
         "Unsafe Condition Action",
     ):
         assert has_entity(output, name), name
-    for name in ("Motor Open (Half 2)", "Unsafe Input 3", "E-Stop", "Mount Parked", "Auxiliary Switch 1", "Limit Open Aux (Half 1)"):
+    for name in ("Motor Open (Half 2)", "Unsafe Input 3", "E-Stop", "Mount Parked", "Auxiliary Switch 1", "Limit Open Aux"):
         assert not has_entity(output, name), name
 
 
@@ -215,6 +218,8 @@ OPERATING_VALUES = [
     "Unsafe Condition Action",
     "Watchdog: Unknown State Policy",
 ]
+# the same values of a roof with one half: no suffix, no second half
+OPERATING_VALUES_SINGLE = [name.replace(" (Half 1)", "") for name in OPERATING_VALUES if "(Half 2)" not in name]
 
 
 def test_an_installation_only_has_the_operating_values_it_needs(tmp_path):
@@ -222,19 +227,19 @@ def test_an_installation_only_has_the_operating_values_it_needs(tmp_path):
     example = REPO / "esphome-roro/config/examples/esp32-relay-x2_impulse.yaml"
     code, output = run_config(tmp_path, {}, base=example)
     assert code == 0, output[:1500]
-    present = {name for name in OPERATING_VALUES if has_entity(output, name)}
-    assert present == {"Warning Delay", "Travel Time Open (Half 1)", "Travel Time Close (Half 1)", "Impulse Duration (Half 1)"}
+    present = {name for name in OPERATING_VALUES_SINGLE if has_entity(output, name)}
+    assert present == {"Warning Delay", "Travel Time Open", "Travel Time Close", "Impulse Duration"}
     assert not has_entity(output, "Reset E-STOP Lockout")  # no E-STOP input: nothing can lock the controller
 
 
 def test_a_relay_drive_has_no_impulse_duration_and_a_single_roof_no_second_half_values(tmp_path):
     code, output = run_config(tmp_path, {})
     assert code == 0, output[:1500]
-    for name in ("Impulse Duration (Half 1)", "Impulse Duration (Half 2)", "Travel Time Open (Half 2)", "Stagger Delay (2nd Half)"):
+    for name in ("Impulse Duration", "Impulse Duration (Half 2)", "Travel Time Open (Half 2)", "Stagger Delay (2nd Half)"):
         assert not has_entity(output, name), name
     # the shipped configuration wires only the two motors and two limit switches
     assert has_entity(output, "Warning Delay")
-    assert has_entity(output, "Travel Time Open (Half 1)")
+    assert has_entity(output, "Travel Time Open")
 
 
 def test_a_fully_wired_installation_has_every_operating_value(tmp_path):

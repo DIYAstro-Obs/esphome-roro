@@ -21,10 +21,10 @@ packages:
     vars: {id: cfg_warning_delay, name: "Warning Delay", icon: "mdi:bell-ring-outline", min: 0, max: 30, step: 1, unit: "s", initial: 5}
   cfg_travel_time_open_h1: !include
     file: core/slots/cfg_number.yaml
-    vars: {id: cfg_travel_time_open_h1, name: "Travel Time Open (Half 1)", icon: "mdi:arrow-up-bold", min: 5, max: 300, step: 1, unit: "s", initial: 60}
+    vars: {id: cfg_travel_time_open_h1, name: "Travel Time Open${'' if roof_mode == 'single' else ' (Half 1)'}", icon: "mdi:arrow-up-bold", min: 5, max: 300, step: 1, unit: "s", initial: 60}
   cfg_travel_time_close_h1: !include
     file: core/slots/cfg_number.yaml
-    vars: {id: cfg_travel_time_close_h1, name: "Travel Time Close (Half 1)", icon: "mdi:arrow-down-bold", min: 5, max: 300, step: 1, unit: "s", initial: 60}
+    vars: {id: cfg_travel_time_close_h1, name: "Travel Time Close${'' if roof_mode == 'single' else ' (Half 1)'}", icon: "mdi:arrow-down-bold", min: 5, max: 300, step: 1, unit: "s", initial: 60}
   # second half
   cfg_travel_time_open_h2: !include
     file: core/slots/cfg_number${'' if roof_mode != 'single' else '_off'}.yaml
@@ -38,7 +38,7 @@ packages:
   # impulse drive
   cfg_impulse_duration_h1: !include
     file: core/slots/cfg_number${'' if drive == 'impulse' else '_off'}.yaml
-    vars: {id: cfg_impulse_duration_h1, name: "Impulse Duration (Half 1)", icon: "mdi:pulse", min: 100, max: 2000, step: 50, unit: "ms", initial: 500}
+    vars: {id: cfg_impulse_duration_h1, name: "Impulse Duration${'' if roof_mode == 'single' else ' (Half 1)'}", icon: "mdi:pulse", min: 100, max: 2000, step: 50, unit: "ms", initial: 500}
   cfg_impulse_duration_h2: !include
     file: core/slots/cfg_number${'' if drive == 'impulse' and roof_mode != 'single' else '_off'}.yaml
     vars: {id: cfg_impulse_duration_h2, name: "Impulse Duration (Half 2)", icon: "mdi:pulse", min: 100, max: 2000, step: 50, unit: "ms", initial: 500}
@@ -66,10 +66,10 @@ packages:
   # --- relay outputs -----------------------------------------------------------------------
   motor_open_h1: !include
     file: core/slots/motor${'_off' if relay_open_h1 == 'none' else ''}.yaml
-    vars: {id: logical_motor_open, other: logical_motor_close, name: "Motor Open (Half 1)", icon: "mdi:arrow-up-bold", relay: "${relay_open_h1}"}
+    vars: {id: logical_motor_open, other: logical_motor_close, name: "Motor Open${'' if roof_mode == 'single' else ' (Half 1)'}", icon: "mdi:arrow-up-bold", relay: "${relay_open_h1}"}
   motor_close_h1: !include
     file: core/slots/motor${'_off' if relay_close_h1 == 'none' else ''}.yaml
-    vars: {id: logical_motor_close, other: logical_motor_open, name: "Motor Close (Half 1)", icon: "mdi:arrow-down-bold", relay: "${relay_close_h1}"}
+    vars: {id: logical_motor_close, other: logical_motor_open, name: "Motor Close${'' if roof_mode == 'single' else ' (Half 1)'}", icon: "mdi:arrow-down-bold", relay: "${relay_close_h1}"}
   motor_open_h2: !include
     file: core/slots/motor${'_off' if relay_open_h2 == 'none' else ''}.yaml
     vars: {id: logical_motor_open_2, other: logical_motor_close_2, name: "Motor Open (Half 2)", icon: "mdi:arrow-up-bold-box-outline", relay: "${relay_open_h2}"}
@@ -113,16 +113,16 @@ packages:
   # --- inputs ------------------------------------------------------------------------------
   limit_open_h1: !include
     file: core/slots/limit${'_off' if input_limit_open_h1 == 'none' else ''}.yaml
-    vars: {id: logical_limit_open, name: "Limit Open (Half 1)", pin: "${input_limit_open_h1}"}
+    vars: {id: logical_limit_open, name: "Limit Open${'' if roof_mode == 'single' else ' (Half 1)'}", pin: "${input_limit_open_h1}"}
   limit_open_aux_h1: !include
     file: core/slots/limit${'_off' if input_limit_open_aux_h1 == 'none' else ''}.yaml
-    vars: {id: logical_limit_open_aux, name: "Limit Open Aux (Half 1)", pin: "${input_limit_open_aux_h1}"}
+    vars: {id: logical_limit_open_aux, name: "Limit Open Aux${'' if roof_mode == 'single' else ' (Half 1)'}", pin: "${input_limit_open_aux_h1}"}
   limit_close_h1: !include
     file: core/slots/limit${'_off' if input_limit_close_h1 == 'none' else ''}.yaml
-    vars: {id: logical_limit_close, name: "Limit Close (Half 1)", pin: "${input_limit_close_h1}"}
+    vars: {id: logical_limit_close, name: "Limit Close${'' if roof_mode == 'single' else ' (Half 1)'}", pin: "${input_limit_close_h1}"}
   limit_close_aux_h1: !include
     file: core/slots/limit${'_off' if input_limit_close_aux_h1 == 'none' else ''}.yaml
-    vars: {id: logical_limit_close_aux, name: "Limit Close Aux (Half 1)", pin: "${input_limit_close_aux_h1}"}
+    vars: {id: logical_limit_close_aux, name: "Limit Close Aux${'' if roof_mode == 'single' else ' (Half 1)'}", pin: "${input_limit_close_aux_h1}"}
   limit_open_h2: !include
     file: core/slots/limit${'_off' if input_limit_open_h2 == 'none' else ''}.yaml
     vars: {id: logical_limit_open_2, name: "Limit Open (Half 2)", pin: "${input_limit_open_h2}"}

@@ -195,28 +195,28 @@ async def test_manual_motor_switches_are_interlocked(roro):
     relays of a half were ever on together)."""
     await apply_profile(roro, SINGLE)
 
-    await roro.switch("Motor Open (Half 1)", True)
+    await roro.switch("Motor Open", True)
     await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 3, "open relay on")
 
-    await roro.switch("Motor Close (Half 1)", True)
+    await roro.switch("Motor Close", True)
     await roro.wait_for("switch", "Hardware Relay 1", lambda v: v is True, 3, "close relay on")
     assert not roro.relay(0)
-    assert roro.value("switch", "Motor Open (Half 1)") is False
-    assert roro.value("switch", "Motor Close (Half 1)") is True
+    assert roro.value("switch", "Motor Open") is False
+    assert roro.value("switch", "Motor Close") is True
 
-    await roro.switch("Motor Close (Half 1)", False)
+    await roro.switch("Motor Close", False)
     await roro.wait_for("switch", "Hardware Relay 1", lambda v: v is False, 3, "close relay off")
     assert roro.all_relays_off()
 
 
 async def test_motor_switches_start_off_after_a_reboot(roro):
     await apply_profile(roro, SINGLE)
-    await roro.switch("Motor Open (Half 1)", True)
+    await roro.switch("Motor Open", True)
     await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 3, "open relay on")
 
     await roro.restart()
 
-    assert roro.value("switch", "Motor Open (Half 1)") is False  # never restored as ON
+    assert roro.value("switch", "Motor Open") is False  # never restored as ON
     assert roro.all_relays_off()
 
 

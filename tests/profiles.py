@@ -56,6 +56,10 @@ class Profile:
         """E-STOP, rain, mount parked, wall buttons, siren, aux switches and power relays are wired."""
         return self.layout in wiring.FUNCTIONS
 
+    def entity(self, base: str, half: int = 1) -> str:
+        """The name of a per-half entity: a single roof has no suffix, two halves are "(Half 1)" / "(Half 2)"."""
+        return base if self.roof_mode == "single" else f"{base} (Half {half})"
+
     def open_relay(self, half: int = 1) -> int:
         return 0 if half == 1 else 2
 
@@ -143,18 +147,15 @@ async def apply_profile(
     # Test-friendly timing. The firmware defaults are production values (5 s warning, 60 s travel
     # time, 10 s unsafe arming delay, 60 s cooldown) and would make every scenario slow.
     # An installation only has the operating values its wiring needs (no Stagger Delay without the stagger mode, ...).
-    for name, value in (
-        ("Warning Delay", 0),
-        ("Stagger Delay (2nd Half)", 0),
-        ("Power Relay Delay", 0),
-        ("Impulse Duration (Half 1)", 300),
-        ("Impulse Duration (Half 2)", 300),
+    # (a number is only set when the build has it; a wrong name must not silently leave the production timing in place)
+    assert r.has("number", profile.entity("Travel Time Open")), f"profile {profile.id!r}: no travel time entity"
+    values = {"Warning Delay": 0, "Stagger Delay (2nd Half)": 0, "Power Relay Delay": 0}
+    for half in range(1, profile.halves + 1):
+        values[profile.entity("Impulse Duration", half)] = 300
         # the roof model needs 3 s for a full travel
-        ("Travel Time Open (Half 1)", 5),
-        ("Travel Time Close (Half 1)", 5),
-        ("Travel Time Open (Half 2)", 5),
-        ("Travel Time Close (Half 2)", 5),
-    ):
+        values[profile.entity("Travel Time Open", half)] = 5
+        values[profile.entity("Travel Time Close", half)] = 5
+    for name, value in values.items():
         if r.has("number", name):
             await r.number(name, value)
 

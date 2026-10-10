@@ -176,7 +176,7 @@ The device reports the roof through the cover `Observatory Roof` and two text se
 
 ### Manual override
 
-The switches `Motor Open (Half 1)`, `Motor Close (Half 1)` and, for a dual roof, `... (Half 2)` are visible in Home Assistant as a manual emergency override, for example when the cover entity hangs. They drive the motor relays directly: **they bypass limit switches, travel time, unsafe checks and the E-STOP lock, and the motor runs until you switch it off.** The two directions of one half are interlocked: switching one on first switches the opposite off and waits 300 ms for the relay to drop out. The switches are always off after a reboot.
+The switches `Motor Open` and `Motor Close` (for a dual roof `Motor Open (Half 1)`, `Motor Close (Half 1)` and `... (Half 2)`) are visible in Home Assistant as a manual emergency override, for example when the cover entity hangs. They drive the motor relays directly: **they bypass limit switches, travel time, unsafe checks and the E-STOP lock, and the motor runs until you switch it off.** The two directions of one half are interlocked: switching one on first switches the opposite off and waits 300 ms for the relay to drop out. The switches are always off after a reboot.
 
 ## Configuration
 
@@ -290,7 +290,7 @@ A switch that is not wired does not take part: with only the primary switch wire
 
 Defaults apply to a freshly flashed device; every value you change is stored and survives a reboot.
 
-**A value only exists in Home Assistant when the installation needs it:** the travel times of half 1 and the warning delay are always there; the values of half 2 need `roof_mode` `dual_sync` or `dual_stagger`, the stagger delay `dual_stagger`, the impulse durations `drive: impulse`, the power relay delay a wired `relay_power_h1 / h2`, the siren switch `relay_siren`, the two mount parked switches `input_mount_parked`, `Unsafe Condition Action` and the unknown state policy at least one `input_unsafe_N`, and `Reset E-STOP Lockout` `input_estop`. The logic uses a fixed internal value (the default below) for a value that is not shown.
+**A value only exists in Home Assistant when the installation needs it:** the travel times of half 1 and the warning delay are always there; the values of half 2 need `roof_mode` `dual_sync` or `dual_stagger`, the stagger delay `dual_stagger`, the impulse durations `drive: impulse`, the power relay delay a wired `relay_power_h1 / h2`, the siren switch `relay_siren`, the two mount parked switches `input_mount_parked`, `Unsafe Condition Action` and the unknown state policy at least one `input_unsafe_N`, and `Reset E-STOP Lockout` `input_estop`. The logic uses a fixed internal value (the default below) for a value that is not shown. With one roof half the entities of the half have no suffix (`Travel Time Open`, `Motor Open`, `Limit Open`, `Impulse Duration`); with two halves they are `... (Half 1)` and `... (Half 2)`.
 
 | Setting | Range | Default | Description |
 |---------|-------|---------|-------------|
@@ -359,9 +359,9 @@ Each has a configurable startup state (`Aux Switch N - Start ON`): if enabled, t
 
 ## Migration from earlier versions
 
-From this version on the operating values (travel times, delays, impulse durations, ...) are only created for the functions the installation wires (see "Timing Settings"). The entities of a value that is not created any more stay behind in Home Assistant as unavailable and can be deleted.
+From this version on the operating values (travel times, delays, impulse durations, ...) are only created for the functions the installation wires (see "Timing Settings"). The entities of a value that is not created any more stay behind in Home Assistant as unavailable and can be deleted. A roof with **one half** also lost the suffix `(Half 1)`: `Motor Open (Half 1)` is now `Motor Open` (entity ID without `_half_1`), likewise `Motor Close`, `Limit Open`, `Limit Close`, the two aux limits, `Travel Time Open / Close` and `Impulse Duration`. The renamed numbers start with their defaults once; automations and dashboards that use the old entity IDs have to be changed. A roof with two halves keeps the names.
 
-Earlier versions chose the relays and inputs in Home Assistant (the selects `Motor Open (Half 1)`, `Limit Open (Half 1)`, `E-Stop Input`, `Unsafe Input N`, `Auxiliary Switch N - Relay`, `Power Relay (Half N)`, `Siren-Horn Relay`, `Mount Parked Input`, `Wall Button ... Input` and the switches `Input N - Normally Closed`). They are gone: enter the wiring in `roro-config.yaml` (see "Wiring"). In Home Assistant the old entities stay behind as unavailable and can be deleted. The sensors `Limit ...`, `Unsafe Input N` and `Mount Parked` and the switches `Motor ...` and `Auxiliary Switch N` keep their names but exist only for what is wired. The limit options `always_on` / `always_off` do not exist any more. The operating values keep their names and values.
+Earlier versions chose the relays and inputs in Home Assistant (the selects `Motor Open (Half 1)`, `Limit Open (Half 1)`, `E-Stop Input`, `Unsafe Input N`, `Auxiliary Switch N - Relay`, `Power Relay (Half N)`, `Siren-Horn Relay`, `Mount Parked Input`, `Wall Button ... Input` and the switches `Input N - Normally Closed`). They are gone: enter the wiring in `roro-config.yaml` (see "Wiring"). In Home Assistant the old entities stay behind as unavailable and can be deleted. The sensors `Limit ...`, `Unsafe Input N` and `Mount Parked` and the switches `Motor ...` and `Auxiliary Switch N` keep their names but exist only for what is wired. The limit options `always_on` / `always_off` do not exist any more. The operating values keep their values (and, for two halves, their names; for one half see above).
 
 ## Hardware
 

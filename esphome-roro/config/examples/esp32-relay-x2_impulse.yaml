@@ -10,7 +10,7 @@
 # How it runs: a pulse on the relay of the direction starts the drive, it then runs by itself until its own end stop. The
 # controller waits for the limit switch (or the travel time) and reports the roof OPEN / CLOSED.
 # In Home Assistant (device, Configuration) set:
-#   Impulse Duration (Half 1)   length of the pulse, 100 to 2000 ms (1000 to 2000 for a pulse of 1 to 2 seconds)
+#   Impulse Duration            length of the pulse, 100 to 2000 ms (1000 to 2000 for a pulse of 1 to 2 seconds)
 #   Travel Time Open / Close    a little longer than the real travel (only the fallback when no limit switch reports)
 #   Warning Delay               default 5 s of waiting before every movement (the siren would sound); 0 = start at once
 #   Unsafe Condition Action     default `none`; wire unsafe inputs (input_unsafe_1 / 2 below) before you set auto_close

@@ -25,7 +25,7 @@ def single(drive: str) -> Profile:
 async def test_impulse_length_follows_the_setting(roro, drive):
     profile = single(drive)
     await apply_profile(roro, profile)
-    await roro.number("Impulse Duration (Half 1)", 600)
+    await roro.number("Impulse Duration", 600)
 
     t0 = time.monotonic()
     roro.cover_open()
