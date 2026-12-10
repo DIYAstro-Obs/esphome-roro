@@ -66,6 +66,38 @@ globals:
     type: int
     initial_value: "0"
 
+  # Limit release check (release_check_h1 / h2): the switches of the start position that were on when the drive
+  # of the half started (bit 1 primary, bit 2 aux); they have to release within cfg_limit_release_time.
+  - id: release_mask_h1
+    type: int
+    initial_value: "0"
+  - id: release_mask_h2
+    type: int
+    initial_value: "0"
+
+  # A limit switch did not release: the automatic close (unsafe condition) does not try again until a person
+  # starts a movement (cover, wall button), so a jammed drive is not driven again and again. Cleared by a reboot.
+  - id: drive_fault
+    type: bool
+    initial_value: "false"
+
+  # An open and a close limit switch of one half are on at the same time (0 none, 1 half 1, 2 half 2): a switch
+  # or its wiring is broken. No movement starts while it lasts. Kept up to date by limits_changed.
+  - id: limit_conflict
+    type: int
+    initial_value: "0"
+
+  # millis() of the last motor activity (a sequence or a manual motor switch): a limit switch that changes shortly
+  # after is the roof coming to rest, not a movement while the roof stands still.
+  - id: last_motion_ms
+    type: uint32_t
+    initial_value: "0"
+
+  # millis() when the boot was complete (0 while it runs; millis() does not start at 0 on every platform)
+  - id: boot_ms
+    type: uint32_t
+    initial_value: "0"
+
 # --- 3. SCRIPTS ---
 script:
 
@@ -121,6 +153,8 @@ script:
     then:
       - script.stop: sequence_move
       - script.stop: sequence_warning_siren
+      - script.stop: release_check_h1
+      - script.stop: release_check_h2
       - script.execute: drive_abort_open
       - script.execute: drive_abort_close
       - switch.turn_off: logical_motor_open
@@ -154,6 +188,7 @@ script:
       - lambda: |-
           if (id(sequence_move).is_running() && id(seq_dir) == dir)
             return;
+          if (!auto_close) id(drive_fault) = false;  // a person starts it: the automatic close may try again later
           id(sequence_move).execute(dir, auto_close);
 
   # -------------------------------------------------------
@@ -186,6 +221,8 @@ script:
           else:
             - script.execute: drive_abort_open
       - script.stop: sequence_warning_siren
+      - script.stop: release_check_h1
+      - script.stop: release_check_h2
       # An impulse drive that still runs in the opposite direction is stopped first (relay drives: nothing to do)
       - script.execute:
           id: drive_prepare
@@ -207,6 +244,12 @@ script:
           id(roof_moving) = false;
           if (id(estop_locked)) {
             id(alarm_observatory).publish_state("E-STOP ACTIVE");
+            id(sequence_move).stop();
+            return;
+          }
+          // an open and a close switch of one half are on: a broken switch or wire, the position is unknown
+          if (id(limit_conflict) != 0) {
+            id(alarm_observatory).publish_state(roro_conflict_text(id(limit_conflict)));
             id(sequence_move).stop();
             return;
           }
@@ -369,6 +412,8 @@ script:
       # Power relay delayed off: motor must fully stop before cutting power.
       # ====================================================
       - script.execute: drive_finish
+      - script.stop: release_check_h1
+      - script.stop: release_check_h2
       - if:
           condition:
             lambda: 'return dir > 0;'
@@ -412,6 +457,120 @@ script:
             id(cover_observatory_roof).publish_state();
           }
 
+  # -------------------------------------------------------
+  # LIMIT RELEASE CHECK (one per half; the drive module starts it when the drive of the half starts)
+  # Every limit switch of the start position (opening: the close switches) that is on when the drive starts has to
+  # release within cfg_limit_release_time (0 = no check). One that does not means the drive did not move (jammed,
+  # no power, broken relay) or the switch is stuck: everything stops, the alarm names the switch, and the automatic
+  # close does not try again (drive_fault) until a person starts a movement. With two drives per half (aux relays)
+  # the aux switch belongs to the second drive, so each drive is checked.
+  # -------------------------------------------------------
+  - id: release_check_h1
+    mode: restart
+    parameters:
+      dir: int
+    then:
+      - lambda: |-
+          const bool p = dir > 0 ? id(logical_limit_close).state : id(logical_limit_open).state;
+          const bool a = dir > 0 ? id(logical_limit_close_aux).state : id(logical_limit_open_aux).state;
+          id(release_mask_h1) = roro_ms(id(cfg_limit_release_time).state) == 0 ? 0 : ((p ? 1 : 0) | (a ? 2 : 0));
+      - wait_until:
+          condition:
+            lambda: |-
+              const int m = id(release_mask_h1);
+              const bool p = dir > 0 ? id(logical_limit_close).state : id(logical_limit_open).state;
+              const bool a = dir > 0 ? id(logical_limit_close_aux).state : id(logical_limit_open_aux).state;
+              return !((m & 1) && p) && !((m & 2) && a);
+          timeout: !lambda 'return roro_ms(id(cfg_limit_release_time).state);'
+      - lambda: |-
+          const int m = id(release_mask_h1);
+          const bool p = (m & 1) && (dir > 0 ? id(logical_limit_close).state : id(logical_limit_open).state);
+          const bool a = (m & 2) && (dir > 0 ? id(logical_limit_close_aux).state : id(logical_limit_open_aux).state);
+          if (!p && !a) return;
+          const std::string name = roro_limit_name(dir < 0, !p, 1);
+          ESP_LOGW("safety", "%s did not release: stopping", name.c_str());
+          id(drive_fault) = true;
+          id(drive_not_moving).execute(1);
+          id(stop_all_motors).execute();
+          if (!id(estop_locked)) id(alarm_observatory).publish_state("ERROR: " + name + " Not Released!");
+
+  - id: release_check_h2
+    mode: restart
+    parameters:
+      dir: int
+    then:
+      - lambda: |-
+          const bool p = dir > 0 ? id(logical_limit_close_2).state : id(logical_limit_open_2).state;
+          const bool a = dir > 0 ? id(logical_limit_close_aux_2).state : id(logical_limit_open_aux_2).state;
+          id(release_mask_h2) = roro_ms(id(cfg_limit_release_time).state) == 0 ? 0 : ((p ? 1 : 0) | (a ? 2 : 0));
+      - wait_until:
+          condition:
+            lambda: |-
+              const int m = id(release_mask_h2);
+              const bool p = dir > 0 ? id(logical_limit_close_2).state : id(logical_limit_open_2).state;
+              const bool a = dir > 0 ? id(logical_limit_close_aux_2).state : id(logical_limit_open_aux_2).state;
+              return !((m & 1) && p) && !((m & 2) && a);
+          timeout: !lambda 'return roro_ms(id(cfg_limit_release_time).state);'
+      - lambda: |-
+          const int m = id(release_mask_h2);
+          const bool p = (m & 1) && (dir > 0 ? id(logical_limit_close_2).state : id(logical_limit_open_2).state);
+          const bool a = (m & 2) && (dir > 0 ? id(logical_limit_close_aux_2).state : id(logical_limit_open_aux_2).state);
+          if (!p && !a) return;
+          const std::string name = roro_limit_name(dir < 0, !p, 2);
+          ESP_LOGW("safety", "%s did not release: stopping", name.c_str());
+          id(drive_fault) = true;
+          id(drive_not_moving).execute(2);
+          id(stop_all_motors).execute();
+          if (!id(estop_locked)) id(alarm_observatory).publish_state("ERROR: " + name + " Not Released!");
+
+  # -------------------------------------------------------
+  # LIMITS CHANGED: every wired limit switch calls it on each change (and with its first state after boot)
+  # 1. An open and a close switch of one half on at the same time cannot happen: a switch or its wiring is broken.
+  #    A running sequence stops, no movement starts while it lasts (PRE-STEP), the roof has no position.
+  # 2. drive: relay only: a switch that changes while the roof should stand still (no sequence, no manual motor
+  #    switch, not just after a movement, not during boot, not the change that ends a conflict) means the roof
+  #    moves by itself or is pushed: power relays and motors off, error. (An impulse drive runs on by itself and
+  #    may have its own remote control.)
+  # -------------------------------------------------------
+  - id: limits_changed
+    mode: queued
+    parameters:
+      switch_name: string
+    then:
+      - lambda: |-
+          int conflict = 0;
+          if ((id(logical_limit_open).state || id(logical_limit_open_aux).state) &&
+              (id(logical_limit_close).state || id(logical_limit_close_aux).state))
+            conflict = 1;
+          else if ((id(logical_limit_open_2).state || id(logical_limit_open_aux_2).state) &&
+                   (id(logical_limit_close_2).state || id(logical_limit_close_aux_2).state))
+            conflict = 2;
+          const bool was_conflict = id(limit_conflict) != 0;
+          id(limit_conflict) = conflict;
+          const bool sequence = id(sequence_move).is_running() || id(roof_moving);
+          if (conflict != 0) {
+            ESP_LOGW("safety", "Open and close limit switch of half %d are on at the same time", conflict);
+            if (sequence) id(stop_all_motors).execute();
+            if (!id(estop_locked)) id(alarm_observatory).publish_state(roro_conflict_text(conflict));
+            return;
+          }
+          if (roro_impulse || sequence || was_conflict) return;  // (the change that ends a conflict is the repair)
+          if (id(motor_relay_open).state || id(motor_relay_close).state || id(motor_relay_open_aux).state ||
+              id(motor_relay_close_aux).state || id(motor_relay_open_2).state || id(motor_relay_close_2).state ||
+              id(motor_relay_open_aux_2).state || id(motor_relay_close_aux_2).state)
+            return;  // a manual motor switch moves the roof
+          const uint32_t now = millis();
+          if (id(boot_ms) == 0 || now - id(boot_ms) < 5000) return;  // the first states after boot
+          if (now - id(last_motion_ms) < 3000) return;  // the roof coming to rest after a movement
+          ESP_LOGW("safety", "%s changed while the roof stands still", switch_name.c_str());
+          id(logical_motor_open).turn_off();
+          id(logical_motor_close).turn_off();
+          id(logical_motor_open_2).turn_off();
+          id(logical_motor_close_2).turn_off();
+          id(logical_power_h1).turn_off();
+          id(logical_power_h2).turn_off();
+          if (!id(estop_locked)) id(alarm_observatory).publish_state("ERROR: " + switch_name + " Changed While Idle!");
+
 # --- 4. AUTO-CLOSE WATCHDOG ---
 # Checks every 5s if the roof is open while an unsafe condition is active.
 # Only acts if cfg_unsafe_action includes "auto_close".
@@ -423,6 +582,9 @@ interval:
           // Only act if auto-close action is configured
           std::string action = id(cfg_unsafe_action).current_option();
           if (action != "auto_close" && action != "prevent_and_close") return;
+
+          // A limit switch did not release (jammed drive): no automatic retry until a person starts a movement.
+          if (id(drive_fault)) return;
 
           // Don't interfere with a running sequence. roof_moving only covers the travel itself;
           // a sequence is also active in its pre-check and warning phase.
@@ -458,6 +620,16 @@ interval:
           id(request_move).execute(-1, true);
           if (id(alarm_observatory).state == "CLEAR") id(alarm_observatory).publish_state("Auto-Close: Unsafe!");
 
+  # Last motor activity, for the idle check of limits_changed
+  - interval: 250ms
+    then:
+      - lambda: |-
+          if (id(sequence_move).is_running() || id(roof_moving) ||
+              id(motor_relay_open).state || id(motor_relay_close).state || id(motor_relay_open_aux).state ||
+              id(motor_relay_close_aux).state || id(motor_relay_open_2).state || id(motor_relay_close_2).state ||
+              id(motor_relay_open_aux_2).state || id(motor_relay_close_aux_2).state)
+            id(last_motion_ms) = millis();
+
 # --- 5. COVER ENTITY ---
 # Exposes the roof to Home Assistant as a garage door cover.
 cover:
@@ -476,6 +648,13 @@ cover:
       }
       float current_pos = id(cover_observatory_roof).position;
       float next_pos = 0.5f;
+
+      // 0. An open and a close switch of one half are on (broken switch or wire): the position is unknown.
+      if (id(limit_conflict) != 0) {
+        if (st != RS_INTERMEDIATE) id(set_roof_state).execute(RS_INTERMEDIATE);
+        if (current_pos == next_pos) return {};
+        return next_pos;
+      }
 
       // 1. Hardware limit switches - absolute ground truth.
       // In the dual modes both halves have to be at the limit (like at the end of a sequence).
@@ -501,12 +680,14 @@ cover:
 
       // 4. Advanced Drift Diagnostics
       if (next_pos == 0.5f) {
-        // A drift warning never replaces the E-STOP alarm (the lock stays visible until reset).
+        // A drift warning never replaces the E-STOP alarm (the lock stays visible until reset) or an error
+        // (e.g. a limit switch that changed while the roof stood still).
+        const bool keep_alarm = id(estop_locked) || id(alarm_observatory).state.rfind("ERROR", 0) == 0;
         if (st == RS_OPEN) {
-           if (!id(estop_locked)) id(alarm_observatory).publish_state("WARNING: Roof drifted from OPEN limit!");
+           if (!keep_alarm) id(alarm_observatory).publish_state("WARNING: Roof drifted from OPEN limit!");
            id(set_roof_state).execute(RS_INTERMEDIATE);
         } else if (st == RS_CLOSED) {
-           if (!id(estop_locked)) id(alarm_observatory).publish_state("WARNING: Roof drifted from CLOSE limit!");
+           if (!keep_alarm) id(alarm_observatory).publish_state("WARNING: Roof drifted from CLOSE limit!");
            id(set_roof_state).execute(RS_INTERMEDIATE);
         } else if (st == RS_STOPPED || st == RS_UNKNOWN) {
            // First time we realize we are lost after a stop or boot

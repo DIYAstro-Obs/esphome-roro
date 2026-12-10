@@ -264,6 +264,7 @@ OPERATING_VALUES = [
     "Impulse Duration (Half 1)",
     "Impulse Duration (Half 2)",
     "Power Relay Delay",
+    "Limit Release Time",
     "Enable Warning Siren",
     "Require Mount Parked",
     "Require Mount Parked for Auto-Close",
@@ -275,12 +276,12 @@ OPERATING_VALUES_SINGLE = [name.replace(" (Half 1)", "") for name in OPERATING_V
 
 
 def test_an_installation_only_has_the_operating_values_it_needs(tmp_path):
-    """One half, impulse drive, no siren, no power relay, no mount input, no unsafe input: five values."""
+    """One half, impulse drive, limit switches, no siren, no power relay, no mount input, no unsafe input."""
     example = REPO / "esphome-roro/config/examples/esp32-relay-x2_impulse.yaml"
     code, output = run_config(tmp_path, {}, base=example)
     assert code == 0, output[:1500]
     present = {name for name in OPERATING_VALUES_SINGLE if has_entity(output, name)}
-    assert present == {"Warning Delay", "Travel Time Open", "Travel Time Close", "Impulse Duration"}
+    assert present == {"Warning Delay", "Travel Time Open", "Travel Time Close", "Impulse Duration", "Limit Release Time"}
     assert not has_entity(output, "Reset E-STOP Lockout")  # no E-STOP input: nothing can lock the controller
 
 
@@ -292,6 +293,12 @@ def test_a_relay_drive_has_no_impulse_duration_and_a_single_roof_no_second_half_
     # the shipped configuration wires only the two motors and two limit switches
     assert has_entity(output, "Warning Delay")
     assert has_entity(output, "Travel Time Open")
+
+
+def test_without_limit_switches_there_is_no_limit_release_time(tmp_path):
+    code, output = run_config(tmp_path, {"input_limit_open_h1": "none", "input_limit_close_h1": "none"})
+    assert code == 0, output[:1500]
+    assert not has_entity(output, "Limit Release Time")
 
 
 def test_a_fully_wired_installation_has_every_operating_value(tmp_path):

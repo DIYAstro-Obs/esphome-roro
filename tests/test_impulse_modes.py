@@ -91,7 +91,7 @@ async def test_jammed_impulse_roof_is_reported(roro, drive):
 
     roro.cover_open()
     await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 10, "impulse sent")
-    await roro.settle(0.8)
+    await roro.settle(1.5)  # past the close aux switch (40 %): the release check is done
     await roro.switch("Sim Stuck", True)  # the roof jams halfway
 
     await roro.wait_alarm("ERROR: Limit Not Reached!", timeout=15)
@@ -218,7 +218,7 @@ async def test_a_travel_time_timeout_does_not_pulse_again(roro, drive):
     """After a jam the controller gives up without a stop pulse: a toggle drive would start again."""
     profile = single(drive)
     await apply_profile(roro, profile)
-    await start_opening(roro, profile, settle=0.8)
+    await start_opening(roro, profile, settle=1.5)  # past the close aux switch: the release check is done
     await roro.switch("Sim Stuck", True)
     await roro.wait_alarm("ERROR: Limit Not Reached!", timeout=15)
     t0 = time.monotonic()

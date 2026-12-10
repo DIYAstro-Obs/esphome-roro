@@ -14,6 +14,9 @@ script:
       - switch.turn_on: logical_power_h1
       - delay: !lambda 'return roro_has_power_h1 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_on: logical_motor_open
+      - script.execute:  # the limit switches of the start position have to release
+          id: release_check_h1
+          dir: 1
       - delay: !lambda 'return roro_stagger ? (uint32_t)(id(cfg_stagger_delay).state * 1000) : 0;'
       - if:
           condition:
@@ -22,6 +25,9 @@ script:
             - switch.turn_on: logical_power_h2
             - delay: !lambda 'return roro_has_power_h2 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
             - switch.turn_on: logical_motor_open_2
+            - script.execute:  # the limit switches of the start position have to release
+                id: release_check_h2
+                dir: 1
 
   # -------------------------------------------------------
   # START MOTORS: CLOSE (relay drive)
@@ -34,6 +40,9 @@ script:
       - switch.turn_on: logical_power_h1
       - delay: !lambda 'return roro_has_power_h1 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_on: logical_motor_close
+      - script.execute:  # the limit switches of the start position have to release
+          id: release_check_h1
+          dir: -1
       - delay: !lambda 'return roro_stagger ? (uint32_t)(id(cfg_stagger_delay).state * 1000) : 0;'
       - if:
           condition:
@@ -42,6 +51,9 @@ script:
             - switch.turn_on: logical_power_h2
             - delay: !lambda 'return roro_has_power_h2 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
             - switch.turn_on: logical_motor_close_2
+            - script.execute:  # the limit switches of the start position have to release
+                id: release_check_h2
+                dir: -1
 
   # -------------------------------------------------------
   # HOOKS the sequences and stop_all_motors call (every drive module defines them)
@@ -49,6 +61,7 @@ script:
   #   drive_prepare(new_dir)                  before a request: stop a drive that runs the other way
   #   drive_stop                              Stop / E-STOP: stop a drive that keeps running by itself
   #   drive_finish                            end of a sequence: forget what the drive was doing
+  #   drive_not_moving(half)                  a limit switch did not release: the drive of that half did not start
   # -------------------------------------------------------
   - id: drive_abort_open
     then:
@@ -70,5 +83,11 @@ script:
       - lambda: ';'
 
   - id: drive_finish
+    then:
+      - lambda: ';'
+
+  - id: drive_not_moving
+    parameters:
+      half: int
     then:
       - lambda: ';'

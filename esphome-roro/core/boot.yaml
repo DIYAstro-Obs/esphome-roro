@@ -29,12 +29,15 @@ esphome:
       - -DRORO_HAS_LIMIT_CLOSE_AUX_H2=${0 if input_limit_close_aux_h2 == 'none' else 1}
       - -DRORO_HAS_POWER_H1=${0 if relay_power_h1 == 'none' else 1}
       - -DRORO_HAS_POWER_H2=${0 if relay_power_h2 == 'none' else 1}
+      - -DRORO_DRIVE_IMPULSE=${1 if drive == 'impulse' else 0}
   # Settings (selects, numbers, switches with restore_value) restore themselves. The auxiliary switches
   # with "Start ON" add their own boot action (slots/aux_switch.yaml). A list: other packages add boot
   # actions too, and a single on_boot block of a later package would replace this one.
   on_boot:
     - priority: -100
       then:
+        # every component is set up: from here on limits_changed (logic_observatory.yaml) counts the boot time
+        - lambda: 'id(boot_ms) = millis();'
         # Warn when no limit switch is wired
         - lambda: |-
             if (!roro_has_any_limit) {

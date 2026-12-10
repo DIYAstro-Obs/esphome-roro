@@ -199,15 +199,17 @@ async def test_without_limit_switches_rain_after_a_reboot_closes_the_roof(roro):
 # --- one roof half jams -----------------------------------------------------------------------
 @pytest.mark.parametrize("jammed", [1, 2])
 async def test_a_jammed_half_is_reported_and_the_roof_recovers(roro, jammed):
+    """The jammed half does not leave its close switch: after the Limit Release Time both halves stop."""
     await apply_profile(roro, DUAL_SYNC)
+    await roro.number("Limit Release Time", 1.5)
     other = 3 - jammed
     await roro.switch(f"Sim Stuck H{jammed}", True)
 
     roro.cover_open()
-    await roro.wait_alarm("ERROR: Limit Not Reached!", timeout=15)
+    await roro.wait_alarm(f"ERROR: Limit Close (Half {jammed}) Not Released!", timeout=10)
     await roro.settle(0.5)
     assert roro.all_relays_off()
-    assert roro.position(other) == pytest.approx(1.0, abs=0.02)  # the free half got to its end
+    assert 0.2 < roro.position(other) < 0.9  # the free half was stopped as well
     assert roro.position(jammed) == pytest.approx(0.0, abs=0.02)
     assert roro.status() == "INTERMEDIATE"  # not both halves on a limit switch
 
@@ -220,14 +222,19 @@ async def test_a_jammed_half_is_reported_and_the_roof_recovers(roro, jammed):
 
 
 async def test_a_jammed_half_of_an_impulse_drive_is_reported(roro):
+    """Half 2 does not leave its close switch: the running half 1 gets a stop pulse, half 2 none (it did not start,
+    a pulse would start it)."""
     profile = Profile("dual_sync-pair", "dual_sync", "pair")
     await apply_profile(roro, profile)
+    await roro.number("Limit Release Time", 1.5)
     await roro.switch("Sim Stuck H2", True)
 
     roro.cover_open()
-    await roro.wait_alarm("ERROR: Limit Not Reached!", timeout=15)
-    await roro.settle(0.5)
-    assert roro.position(1) == pytest.approx(1.0, abs=0.02)
+    await roro.wait_alarm("ERROR: Limit Close (Half 2) Not Released!", timeout=10)
+    t0 = time.monotonic()
+    await roro.settle(2.0)
+    assert 0.2 < roro.position(1) < 0.9  # stopped by its stop pulse
     assert roro.position(2) == pytest.approx(0.0, abs=0.02)
+    assert roro.pulses(f"Hardware Relay {profile.open_relay(2)}", after=t0) == []
     assert roro.status() == "INTERMEDIATE"
     assert roro.all_relays_off()

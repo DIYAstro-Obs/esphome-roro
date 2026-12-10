@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include "roro_config.h"
 
 // Combines the primary and the aux limit switch of one roof half and one direction.
@@ -36,4 +37,21 @@ inline bool roro_limit_open_h2(bool primary, bool aux) {
 }
 inline bool roro_limit_close_h2(bool primary, bool aux) {
   return roro_limit(roro_limit_logic_close, roro_has_limit_close_h2, roro_has_limit_close_aux_h2, primary, aux);
+}
+
+// The entity name of a limit switch, for the alarm texts ("Limit Close Aux", "Limit Open (Half 2)").
+inline std::string roro_limit_name(bool open, bool aux, int half) {
+  std::string n = open ? "Limit Open" : "Limit Close";
+  if (aux)
+    n += " Aux";
+  if (!roro_single)
+    n += half == 1 ? " (Half 1)" : " (Half 2)";
+  return n;
+}
+
+// The alarm when an open and a close switch of one half (1 or 2) are on at the same time.
+inline std::string roro_conflict_text(int half) {
+  if (roro_single)
+    return "ERROR: Limit Open and Close Active!";
+  return half == 1 ? "ERROR: Limit Open and Close Active (Half 1)!" : "ERROR: Limit Open and Close Active (Half 2)!";
 }

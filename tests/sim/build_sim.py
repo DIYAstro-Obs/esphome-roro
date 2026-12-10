@@ -161,16 +161,19 @@ interval:
           };
           step(id(sim_pos_h1), id(sim_dir_h1), id(sim_last_dir_h1), 0, 1, 4, stuck1);
           step(id(sim_pos_h2), id(sim_dir_h2), id(sim_last_dir_h2), 2, 3, 5, stuck2);
+          // somebody pushes half 1 open by hand (the roof moves without a relay)
+          if (id(sim_push_h1).state) id(sim_pos_h1) = std::min(1.0f, id(sim_pos_h1) + dt / travel);
 
           // Limit switches. NC wiring: the contact is closed (input active) while the roof is NOT at
-          // the limit and opens at the limit. A dead primary switch never reports the limit.
+          // the limit and opens at the limit. A dead primary switch never reports the limit, a stuck one
+          // (a shorted wire) always does.
           const bool nc = ${sim_limits_nc};
           const bool dead = id(sim_primary_dead).state;
           auto sw = [&](bool at_limit) { return nc ? !at_limit : at_limit; };
           const float p1 = id(sim_pos_h1);
           const float p2 = id(sim_pos_h2);
           id(phys_input_0).publish_state(sw(!dead && p1 >= 1.0f));
-          id(phys_input_1).publish_state(sw(!dead && p1 <= 0.0f));
+          id(phys_input_1).publish_state(sw(id(sim_close_stuck_h1).state || (!dead && p1 <= 0.0f)));
           id(phys_input_2).publish_state(sw(!dead && p2 >= 1.0f));
           id(phys_input_3).publish_state(sw(!dead && p2 <= 0.0f));
           // Aux limit switches (inputs 12..15, when the layout wires them): they trigger before the end
@@ -250,6 +253,18 @@ switch:
   - platform: template
     name: "Sim Primary Dead"
     id: sim_primary_dead
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  # the primary close switch of half 1 always reports the limit (shorted wire, stuck switch)
+  - platform: template
+    name: "Sim Close Limit Stuck H1"
+    id: sim_close_stuck_h1
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+  # somebody pushes half 1 open by hand while it is on
+  - platform: template
+    name: "Sim Push H1"
+    id: sim_push_h1
     optimistic: true
     restore_mode: ALWAYS_OFF
 

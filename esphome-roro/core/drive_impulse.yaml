@@ -68,6 +68,9 @@ script:
       - delay: !lambda 'return roro_has_power_h1 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_on: logical_motor_open
       - lambda: 'id(impulse_dir_h1) = 1;'
+      - script.execute:  # the limit switches of the start position have to release
+          id: release_check_h1
+          dir: 1
       - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
       - switch.turn_off: logical_motor_open
       - switch.turn_off: logical_power_h1
@@ -82,6 +85,9 @@ script:
       - delay: !lambda 'return roro_has_power_h1 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_on: logical_motor_close
       - lambda: 'id(impulse_dir_h1) = -1;'
+      - script.execute:  # the limit switches of the start position have to release
+          id: release_check_h1
+          dir: -1
       - delay: !lambda "return id(cfg_impulse_duration_h1).state;"
       - switch.turn_off: logical_motor_close
       - switch.turn_off: logical_power_h1
@@ -96,6 +102,9 @@ script:
       - delay: !lambda 'return roro_has_power_h2 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_on: logical_motor_open_2
       - lambda: 'id(impulse_dir_h2) = 1;'
+      - script.execute:  # the limit switches of the start position have to release
+          id: release_check_h2
+          dir: 1
       - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
       - switch.turn_off: logical_motor_open_2
       - switch.turn_off: logical_power_h2
@@ -110,6 +119,9 @@ script:
       - delay: !lambda 'return roro_has_power_h2 ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
       - switch.turn_on: logical_motor_close_2
       - lambda: 'id(impulse_dir_h2) = -1;'
+      - script.execute:  # the limit switches of the start position have to release
+          id: release_check_h2
+          dir: -1
       - delay: !lambda "return id(cfg_impulse_duration_h2).state;"
       - switch.turn_off: logical_motor_close_2
       - switch.turn_off: logical_power_h2
@@ -216,6 +228,8 @@ script:
   #   drive_prepare(new_dir)                  before a request: stop a drive that runs the other way
   #   drive_stop                              Stop / E-STOP: stop a drive that keeps running by itself
   #   drive_finish                            end of a sequence: forget what the drive was doing
+  #   drive_not_moving(half)                  a limit switch did not release: the drive of that half did not start,
+  #                                           so Stop must not pulse it (a pulse would start it)
   # -------------------------------------------------------
   - id: drive_abort_open
     then:
@@ -256,3 +270,11 @@ script:
       - lambda: |-
           id(impulse_dir_h1) = 0;
           id(impulse_dir_h2) = 0;
+
+  - id: drive_not_moving
+    parameters:
+      half: int
+    then:
+      - lambda: |-
+          if (half == 1) id(impulse_dir_h1) = 0;
+          else id(impulse_dir_h2) = 0;

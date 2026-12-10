@@ -170,12 +170,13 @@ The device reports the roof through the cover `Observatory Roof` and two text se
 | Status | Meaning |
 |--------|---------|
 | `OPEN` / `CLOSED` | Roof is on the open / close limit switch (dual modes: both halves). Without limit switches the end of a successful travel sets it. |
-| `INTERMEDIATE` | Roof is on no limit switch: stopped halfway, moved by hand, or unknown after a reboot without limit switches. |
+| `INTERMEDIATE` | Roof is on no limit switch: stopped halfway, moved by hand, or unknown after a reboot without limit switches; also while an open and a close switch of one half are on at the same time. |
 | `Pre-Check...`, `Warning...`, `Opening...`, `Closing...` | A sequence is running. |
 | `STOPPED` | Transient after a stop, E-STOP or error; the controller turns it into `INTERMEDIATE` or, on a limit switch, into `OPEN` / `CLOSED`. |
 
 - **With limit switches the status follows the hardware**, also after a reboot, after a stop at the end of the travel, after an aborted sequence or when the roof was moved by hand. The buttons `Override: Mark Roof as OPEN/CLOSED` therefore only matter without limit switches (see "Operating without Limit Switches").
 - **An aborted sequence gives the previous status back.** The reason is in `Alarm Status`: `ERROR: Unsafe Condition!`, `ERROR: Mount Not Parked!`, `ERROR: No Limit + No Travel Time!`, `E-STOP ACTIVE`; a limit that is not reached in time gives `ERROR: Limit Not Reached!`. `Auto-Close: Unsafe!` marks an automatic close (the watchdog does not interfere with a running sequence, including its pre-check and warning phase; a close it starts shows the normal sequence statuses), `WARNING: Roof drifted from ... limit!` a roof that left a limit switch while idle.
+- **The limit switch monitoring** (see "Limit Switch Monitoring") names the switch: `ERROR: Limit Close Not Released!` (with two halves or two drives e.g. `ERROR: Limit Close Aux (Half 1) Not Released!`), `ERROR: Limit Open and Close Active!` and, with a relay drive, `ERROR: Limit Close Changed While Idle!`. An error alarm is not replaced by the drift warning.
 - **E-STOP** (`input_estop`): stops all motors, locks the roof and shows `E-STOP ACTIVE`. While locked, open and close requests are refused until `Reset E-STOP Lockout` is pressed. The reset only works once the E-STOP input is inactive again (button released, NC loop closed); otherwise it is refused and `Alarm Status` shows `E-STOP ACTIVE: release the E-STOP first`. The lock is not stored: after a reboot it is cleared, but an E-STOP input that is still active at boot triggers again. The input follows its polarity (`nc_inputs`, see "Input Polarity"), so a wire break in an NC loop triggers the E-STOP.
 
 ### Manual override
@@ -286,6 +287,18 @@ If no limit switch is configured: travel time expiry counts as success. The logi
 
 A switch that is not wired does not take part: with only the primary switch wired it decides whatever the logic says (so `aux`, `or` and `and` behave like `primary`), and with only the aux switch wired the aux switch decides. `or` also keeps working when one of two wired switches fails (the roof then stops at the other one).
 
+### Limit Switch Monitoring
+
+The controller watches the wired limit switches; the travel time stays the last fallback.
+
+| Check | When | What happens |
+|-------|------|--------------|
+| **Release** | Every limit switch of the start position (opening: the close switches) that is on when the drive of a half starts has to release within `Limit Release Time` (default 3 s, `0` = off). With two drives per half the aux switch belongs to the second drive, so each drive is checked. | Everything stops (motors, power relays; an impulse drive that did not start gets no stop pulse), `ERROR: <switch> Not Released!`. The automatic close (unsafe condition) does **not** try again until a person starts a movement (cover, wall button) or the controller reboots, so a jammed drive is not driven again and again; a roof that stays open in the rain is the price for not twisting it. |
+| **Open and close at once** | An open and a close switch of one half are on at the same time: a broken switch or wire. | A running sequence stops, no movement starts while it lasts, status `INTERMEDIATE`, `ERROR: Limit Open and Close Active!`. |
+| **Change while idle** (`drive: relay` only) | A limit switch changes while no sequence runs and no manual `Motor ...` switch is on (not in the first 5 s after boot and the 3 s after a movement): the roof is pushed or moves by itself. | Motors and power relays off, `ERROR: <switch> Changed While Idle!`. An impulse drive runs on by itself after its pulse and may have its own remote control, so it is not checked. |
+
+Set `Limit Release Time` above the time your drive needs to leave its limit switch (measure it: the time from `Opening...` to the switch going off), with some margin. A switch that sits before the end of the travel (e.g. an aux switch used as a pre-limit) needs correspondingly more. The manual `Motor ...` switches are not monitored (they bypass the limit switches).
+
 > [!WARNING]
 > **Operating without Limit Switches**
 > It is technically possible to operate the roof without any limit switches (e.g. for garage door motors with internal mechanical limits). However, doing this is **highly discouraged for an autonomous observatory**.
@@ -297,7 +310,7 @@ A switch that is not wired does not take part: with only the primary switch wire
 
 Defaults apply to a freshly flashed device; every value you change is stored and survives a reboot.
 
-**A value only exists in Home Assistant when the installation needs it:** the travel times of half 1 and the warning delay are always there; the values of half 2 need `roof_mode` `dual_sync` or `dual_stagger`, the stagger delay `dual_stagger`, the impulse durations `drive: impulse`, the power relay delay a wired `relay_power_h1 / h2`, the siren switch `relay_siren`, the two mount parked switches `input_mount_parked`, `Unsafe Condition Action` and the unknown state policy at least one `input_unsafe_N`, and `Reset E-STOP Lockout` `input_estop`. The logic uses a fixed internal value (the default below) for a value that is not shown. With one roof half the entities of the half have no suffix (`Travel Time Open`, `Motor Open`, `Limit Open`, `Impulse Duration`); with two halves they are `... (Half 1)` and `... (Half 2)`.
+**A value only exists in Home Assistant when the installation needs it:** the travel times of half 1 and the warning delay are always there; the values of half 2 need `roof_mode` `dual_sync` or `dual_stagger`, the stagger delay `dual_stagger`, the impulse durations `drive: impulse`, the power relay delay a wired `relay_power_h1 / h2`, the limit release time a wired limit switch, the siren switch `relay_siren`, the two mount parked switches `input_mount_parked`, `Unsafe Condition Action` and the unknown state policy at least one `input_unsafe_N`, and `Reset E-STOP Lockout` `input_estop`. The logic uses a fixed internal value (the default below) for a value that is not shown. With one roof half the entities of the half have no suffix (`Travel Time Open`, `Motor Open`, `Limit Open`, `Impulse Duration`); with two halves they are `... (Half 1)` and `... (Half 2)`.
 
 | Setting | Range | Default | Description |
 |---------|-------|---------|-------------|
@@ -309,6 +322,7 @@ Defaults apply to a freshly flashed device; every value you change is stored and
 | `cfg_warning_delay` | 0–30 s | 5 s | Warning time before every movement (status `Warning...`). The siren sounds during it if `cfg_enable_siren` is on; the time runs also without siren. 0 = no delay. |
 | `cfg_impulse_duration_h1` | 100–2000 ms | 500 ms | Length of relay pulse for impulse mode H1. |
 | `cfg_impulse_duration_h2` | 100–2000 ms | 500 ms | Length of relay pulse for impulse mode H2. |
+| `cfg_limit_release_time` | 0–30 s | 3 s | A limit switch of the start position has to release within this time after its drive started (see "Limit Switch Monitoring"); 0 = no check. Only with a limit switch wired. |
 | `cfg_power_relay_delay` | 0–10 s | 1 s | Delay after power relay ON (before motor start) and after motor OFF (before power relay OFF). Only used for a half that has a power relay wired (`relay_power_h1 / h2`); without one the motor starts at once. |
 
 Timeout for a movement = `max(travel_time_h1, stagger_delay + travel_time_h2)`.

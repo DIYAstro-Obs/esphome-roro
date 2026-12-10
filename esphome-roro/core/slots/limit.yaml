@@ -4,11 +4,18 @@
 #
 # The sensor follows the input as it changes (no polling). An input wired normally closed (nc_inputs in
 # roro-config.yaml) is inverted, so "on" always means "the roof stands on this switch".
+# Every change (and the first state after boot) goes to limits_changed (logic_observatory.yaml): an open and a
+# close switch of one half at the same time, a change while the roof should stand still.
 # =========================================================
 binary_sensor:
   - platform: copy
     source_id: phys_input_${(pin | int) - 1}
     id: ${id}
     name: "${name}"
+    trigger_on_initial_state: true
     filters:
       - lambda: 'return ${"!" if (pin | int) in nc_inputs else ""}x;'
+    on_state:
+      - script.execute:
+          id: limits_changed
+          switch_name: "${name}"

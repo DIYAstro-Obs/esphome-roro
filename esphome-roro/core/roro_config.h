@@ -3,7 +3,7 @@
 // Compile-time configuration of the roof. The RORO_* macros are build flags generated from
 // esphome-roro/config/roro-config.yaml by esphome-roro/core/boot.yaml.
 #if !defined(RORO_ROOF_MODE) || !defined(RORO_LIMIT_LOGIC_OPEN) || !defined(RORO_LIMIT_LOGIC_CLOSE) || \
-    !defined(RORO_HAS_LIMIT_OPEN_H1) || !defined(RORO_HAS_POWER_H1)
+    !defined(RORO_HAS_LIMIT_OPEN_H1) || !defined(RORO_HAS_POWER_H1) || !defined(RORO_DRIVE_IMPULSE)
 #error "roro-config: build flags are missing, check esphome-roro/config/roro-config.yaml and core/boot.yaml"
 #endif
 
@@ -18,6 +18,8 @@ constexpr bool roro_single = (roro_roof_mode == ROOF_SINGLE);          // one ro
 constexpr bool roro_stagger = (roro_roof_mode == ROOF_DUAL_STAGGER);   // second half starts later
 constexpr int roro_limit_logic_open = RORO_LIMIT_LOGIC_OPEN;
 constexpr int roro_limit_logic_close = RORO_LIMIT_LOGIC_CLOSE;
+// drive: impulse (the drive runs by itself after a pulse and may have its own remote) or relay (H-bridge)
+constexpr bool roro_impulse = RORO_DRIVE_IMPULSE;
 
 // Which limit switches are wired (1 = an input is assigned in roro-config.yaml, 0 = none).
 // An unwired switch does not exist as an entity; its stand-in never reports the limit.

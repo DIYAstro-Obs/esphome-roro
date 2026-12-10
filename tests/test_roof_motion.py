@@ -238,7 +238,7 @@ async def test_roof_jammed_midway_is_reported(roro):
 
     roro.cover_open()
     await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 10, "motor running")
-    await roro.settle(1.0)
+    await roro.settle(1.5)  # past the close aux switch (40 %): the start position is left, the release check is done
     await roro.switch("Sim Stuck", True)  # roof jams halfway, the open limit is never reached
 
     await roro.wait_alarm("ERROR: Limit Not Reached!", timeout=15)
@@ -248,11 +248,17 @@ async def test_roof_jammed_midway_is_reported(roro):
 
 
 async def test_roof_that_never_leaves_the_limit_stays_closed(roro):
+    """The close switch does not release within the Limit Release Time (3 s): the drive is stopped long before the
+    travel time (5 s) is over."""
     await apply_profile(roro, SINGLE)
     await roro.switch("Sim Stuck", True)  # roof does not move at all
 
+    t0 = time.monotonic()
     roro.cover_open()
-    await roro.wait_alarm("ERROR: Limit Not Reached!", timeout=15)
+    await roro.wait_alarm("ERROR: Limit Close Not Released!", timeout=10)
+    started = roro.first_on("Hardware Relay 0", after=t0)
+    assert started is not None
+    assert 2.5 <= time.monotonic() - started <= 4.5
     await roro.settle(0.5)
     assert roro.status() == "CLOSED"  # the close limit switch still reports the roof as closed
     assert roro.all_relays_off()

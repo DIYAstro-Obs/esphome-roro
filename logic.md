@@ -207,7 +207,7 @@ flowchart TD
 
 Der Antrieb ist ein **Modul**, das `roro-config.yaml` (`drive: relay | impulse`) per Dateiname einbindet:
 `esphome-roro/core/drive_relay.yaml` oder `drive_impulse.yaml`. Beide definieren `start_motors_open/close` (nur
-der jeweilige Zweig des Diagramms unten) und fünf **Hooks**, die Sequenzen und `stop_all_motors` aufrufen, ohne
+der jeweilige Zweig des Diagramms unten) und sechs **Hooks**, die Sequenzen und `stop_all_motors` aufrufen, ohne
 den Antrieb zu kennen:
 
 | Hook | Relais-Antrieb | Impuls-Antrieb |
@@ -216,6 +216,9 @@ den Antrieb zu kennen:
 | `drive_prepare(new_dir)` | nichts | Stopp-Impuls, wenn der Antrieb in die Gegenrichtung läuft (siehe Abschnitt 12) |
 | `drive_stop` | nichts | Stopp-Impuls für laufende Hälften (Stop, E-STOP) |
 | `drive_finish` | nichts | vergisst die gemerkten Fahrtrichtungen (Ende einer Sequenz) |
+| `drive_not_moving(half)` | nichts | vergisst die Fahrtrichtung der Hälfte, deren Endschalter nicht freigegeben hat (kein Stopp-Impuls, er würde den Antrieb starten) |
+
+Beide Module starten außerdem `release_check_h1` / `h2` (Abschnitt 8), sobald der Antrieb einer Hälfte anläuft.
 
 `stop_all_motors` und die PRE-STEPs der Sequenzen rufen `drive_abort_*` auf: Ein Stopp während der
 Stagger-Wartezeit bricht damit auch den Start der zweiten Hälfte ab (vorher lief `start_motors_*` nach dem Stopp
@@ -384,6 +387,27 @@ flowchart LR
 > beide verdrahtet sind, gilt die Logik `primary`/`aux`/`or`/`and`. Ein nicht verdrahteter Schalter ist ein
 > Platzhalter, der nie "am Limit" meldet.
 
+### Endschalter-Überwachung
+
+Drei Prüfungen ergänzen den Fahrzeit-Timeout (STEP 6/8):
+
+- **Freigabe (`release_check_h1` / `h2`):** Das Antriebsmodul startet das Script, sobald der Antrieb einer Hälfte
+  anläuft (Relais an bzw. Startimpuls). Es merkt sich, welche Schalter der Startposition an sind (Öffnen: die
+  Zu-Schalter; Bit 1 primär, Bit 2 aux in `release_mask_h*`), und wartet `cfg_limit_release_time` darauf, dass sie
+  freigeben. Bleibt einer an: `drive_fault = true`, Hook `drive_not_moving(half)` (Impulsantrieb: kein Stopp-Impuls
+  für die Hälfte, die nicht angelaufen ist), `stop_all_motors`, Alarm `ERROR: <Schalter> Not Released!`. Der
+  Watchdog startet keine automatische Fahrt, solange `drive_fault` gesetzt ist; `request_move` ohne `auto_close`
+  (Cover, Wandtaster) löscht es. Gestoppt wird das Script von `stop_all_motors`, im PRE-STEP und in STEP 7.
+- **Auf und Zu gleichzeitig (`limits_changed`):** Jeder verdrahtete Endschalter ruft bei jeder Änderung (und mit
+  seinem ersten Zustand nach dem Boot) `limits_changed` auf. Sind ein Auf- und ein Zu-Schalter derselben Hälfte an,
+  steht die Hälfte in `limit_conflict` (0 = keine). Eine laufende Sequenz stoppt, der PRE-STEP verweigert jede
+  Fahrt, das Cover-Lambda meldet `INTERMEDIATE` (Position unbekannt).
+- **Änderung im Ruhezustand (`limits_changed`, nur `drive: relay`):** Ändert sich ein Schalter, obwohl keine
+  Sequenz läuft und kein Motor-Schalter an ist, gehen Motoren und Leistungsrelais aus, Alarm
+  `ERROR: <Schalter> Changed While Idle!`. Nicht in den ersten 5 s nach dem Boot (`boot_ms`), nicht in den 3 s nach
+  einer Bewegung (`last_motion_ms`, ein 250-ms-Intervall) und nicht bei der Änderung, die einen Konflikt beendet.
+  Die Drift-Warnung des Cover-Lambdas überschreibt keinen `ERROR`-Alarm.
+
 ---
 
 ## 9. Unsafe Input: Arm/Cooldown
@@ -425,6 +449,7 @@ stateDiagram-v2
 flowchart TD
     TICK(["Alle 5 Sekunden"])
     A1{"cfg_unsafe_action ==\nauto_close ODER\nprevent_and_close?"}
+    A1B{"drive_fault?\n(Endschalter nicht freigegeben)"}
     A2{"roof_moving == true ODER\nstatus = Pre-Check... / Warning...\n/ Opening... / Closing...?"}
     A3{"status?"}
     A4{"cfg_unknown_policy ==\ntreat_as_open?"}
@@ -434,7 +459,9 @@ flowchart TD
 
     TICK --> A1
     A1 -->|nein| SKIP
-    A1 -->|ja| A2
+    A1 -->|ja| A1B
+    A1B -->|ja| SKIP
+    A1B -->|nein| A2
     A2 -->|ja| SKIP
     A2 -->|nein| A3
     A3 -->|OPEN| UCHK
@@ -498,7 +525,7 @@ Aufgerufen von: Cover-Stop-Action, E-STOP Handler, PRE-STEP der Sequenzen (Gegen
 ```mermaid
 flowchart TD
     START(["stop_all_motors"])
-    SCRIPTS["script.stop:\nsequence_move\nsequence_warning_siren\nHooks drive_abort_open / drive_abort_close\n(start_motors_*, bei Impuls auch impulse_*)"]
+    SCRIPTS["script.stop:\nsequence_move\nsequence_warning_siren\nrelease_check_h1 / h2\nHooks drive_abort_open / drive_abort_close\n(start_motors_*, bei Impuls auch impulse_*)"]
     RELAYS["switch.turn_off:\nmotor_open, motor_open_2\nmotor_close, motor_close_2\npower_h1, power_h2\nsiren"]
     FLAGS["roof_moving = false"]
     STATUS{"Aktueller Status?"}

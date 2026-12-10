@@ -46,6 +46,10 @@ packages:
   cfg_power_relay_delay: !include
     file: core/slots/cfg_number${'' if relay_power_h1 != 'none' or relay_power_h2 != 'none' else '_off'}.yaml
     vars: {id: cfg_power_relay_delay, name: "Power Relay Delay", icon: "mdi:timer-sand", min: 0, max: 10, step: 0.5, unit: "s", initial: 1}
+  # limit switches (at least one wired): a switch of the start position has to release within this time
+  cfg_limit_release_time: !include
+    file: core/slots/cfg_number${'' if [input_limit_open_h1, input_limit_close_h1, input_limit_open_aux_h1, input_limit_close_aux_h1, input_limit_open_h2, input_limit_close_h2, input_limit_open_aux_h2, input_limit_close_aux_h2] | reject('equalto', 'none') | list | length > 0 else '_off'}.yaml
+    vars: {id: cfg_limit_release_time, name: "Limit Release Time", icon: "mdi:timer-alert-outline", min: 0, max: 30, step: 0.5, unit: "s", initial: 3}
   # siren
   cfg_enable_siren: !include
     file: core/slots/cfg_switch${'' if relay_siren != 'none' else '_off'}.yaml
