@@ -1,0 +1,275 @@
+# =========================================================
+# KINCONY KC868-A16 HARDWARE PINS
+# Physical I/O only: the 16 optocoupler inputs and the 16 MOSFET outputs (PCF8574 expanders).
+#
+# This is all a board has to provide: phys_input_0..N (binary sensors, "on" = signal active) and
+# phys_relay_0..N (switches, "on" = output on). The index is the number in roro-config.yaml minus 1:
+# X01 = input 1 = phys_input_0, Y01 = relay 1 = phys_relay_0. Which of them is used for what is decided by
+# esphome-roro/config/roro-config.yaml; the slot files in esphome-roro/core/slots/ attach to these ids.
+# =========================================================
+
+# --- 1. INPUTS ---
+# Optocoupler inputs X01..X08 (PCF8574 @ 0x22) and X09..X16 (@ 0x21); the input pulls the pin low, hence inverted.
+# A rising edge is debounced (debounce_limit_ms), a falling edge passes at once.
+# trigger_on_initial_state: the first state after boot has to reach the logical sensors that copy the input
+# (slots/*.yaml) like any later change, otherwise a roof that stands on its limit switch at boot is not seen.
+binary_sensor:
+  - platform: gpio
+    name: "Hardware Input 0"
+    id: phys_input_0
+    pin: {pcf8574: pcf8574_hub_in_1, number: 0, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 1"
+    id: phys_input_1
+    pin: {pcf8574: pcf8574_hub_in_1, number: 1, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 2"
+    id: phys_input_2
+    pin: {pcf8574: pcf8574_hub_in_1, number: 2, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 3"
+    id: phys_input_3
+    pin: {pcf8574: pcf8574_hub_in_1, number: 3, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 4"
+    id: phys_input_4
+    pin: {pcf8574: pcf8574_hub_in_1, number: 4, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 5"
+    id: phys_input_5
+    pin: {pcf8574: pcf8574_hub_in_1, number: 5, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 6"
+    id: phys_input_6
+    pin: {pcf8574: pcf8574_hub_in_1, number: 6, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 7"
+    id: phys_input_7
+    pin: {pcf8574: pcf8574_hub_in_1, number: 7, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 8"
+    id: phys_input_8
+    pin: {pcf8574: pcf8574_hub_in_2, number: 0, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 9"
+    id: phys_input_9
+    pin: {pcf8574: pcf8574_hub_in_2, number: 1, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 10"
+    id: phys_input_10
+    pin: {pcf8574: pcf8574_hub_in_2, number: 2, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 11"
+    id: phys_input_11
+    pin: {pcf8574: pcf8574_hub_in_2, number: 3, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 12"
+    id: phys_input_12
+    pin: {pcf8574: pcf8574_hub_in_2, number: 4, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 13"
+    id: phys_input_13
+    pin: {pcf8574: pcf8574_hub_in_2, number: 5, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 14"
+    id: phys_input_14
+    pin: {pcf8574: pcf8574_hub_in_2, number: 6, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+  - platform: gpio
+    name: "Hardware Input 15"
+    id: phys_input_15
+    pin: {pcf8574: pcf8574_hub_in_2, number: 7, mode: INPUT, inverted: true}
+    internal: true
+    trigger_on_initial_state: true
+    filters:
+      - delayed_on: ${debounce_limit_ms}
+
+# --- 2. OUTPUTS ---
+# MOSFET outputs Y01..Y08 (PCF8574 @ 0x24) and Y09..Y16 (@ 0x25); the board switches an output with a low pin,
+# hence inverted. ALWAYS_OFF: no output is on after a boot.
+switch:
+  - platform: gpio
+    name: "Hardware Relay 0"
+    id: phys_relay_0
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_1, number: 0, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 1"
+    id: phys_relay_1
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_1, number: 1, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 2"
+    id: phys_relay_2
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_1, number: 2, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 3"
+    id: phys_relay_3
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_1, number: 3, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 4"
+    id: phys_relay_4
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_1, number: 4, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 5"
+    id: phys_relay_5
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_1, number: 5, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 6"
+    id: phys_relay_6
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_1, number: 6, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 7"
+    id: phys_relay_7
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_1, number: 7, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 8"
+    id: phys_relay_8
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_2, number: 0, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 9"
+    id: phys_relay_9
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_2, number: 1, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 10"
+    id: phys_relay_10
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_2, number: 2, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 11"
+    id: phys_relay_11
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_2, number: 3, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 12"
+    id: phys_relay_12
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_2, number: 4, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 13"
+    id: phys_relay_13
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_2, number: 5, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 14"
+    id: phys_relay_14
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_2, number: 6, mode: OUTPUT, inverted: true}
+
+  - platform: gpio
+    name: "Hardware Relay 15"
+    id: phys_relay_15
+    internal: true
+    restore_mode: ALWAYS_OFF
+    pin: {pcf8574: pcf8574_hub_out_2, number: 7, mode: OUTPUT, inverted: true}

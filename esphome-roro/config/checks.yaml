@@ -4,11 +4,11 @@
 substitutions:
   # how many relay outputs / inputs a board has (sim = the simulation of the tests); numbers are 1..N as printed
   # on the board, the slot files use the physical index number - 1
-  hw_relays: "${ {'kincony_kc868_a8': 8, 'esp32_relay_x2': 2, 'sim': 16}.get(hardware, 0) }"
-  hw_inputs: "${ {'kincony_kc868_a8': 8, 'esp32_relay_x2': 4, 'sim': 16}.get(hardware, 0) }"
+  hw_relays: "${ {'kincony_kc868_a8': 8, 'kincony_kc868_a16': 16, 'esp32_relay_x2': 2, 'sim': 16}.get(hardware, 0) }"
+  hw_inputs: "${ {'kincony_kc868_a8': 8, 'kincony_kc868_a16': 16, 'esp32_relay_x2': 4, 'sim': 16}.get(hardware, 0) }"
   # the boards that have Ethernet, and the one with the I2C bus of the optional INA219 current sensor
-  hw_ethernet: ${ hardware in ['kincony_kc868_a8', 'sim'] }
-  hw_i2c: ${ hardware in ['kincony_kc868_a8'] }
+  hw_ethernet: ${ hardware in ['kincony_kc868_a8', 'kincony_kc868_a16', 'sim'] }
+  hw_i2c: ${ hardware in ['kincony_kc868_a8', 'kincony_kc868_a16'] }
 
   # a toggle drive has open and close on one relay
   toggle_h1: ${ relay_open_h1 != 'none' and relay_open_h1 == relay_close_h1 }

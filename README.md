@@ -43,11 +43,15 @@ esphome-roro/
     drive_impulse.yaml          # Drive module: impulse / garage door drive (drive: impulse)
     roro_state.h, roro_config.h, roro_limits.h   # C++ helpers (roof state enum, constants, limit logic)
   network/
-    ethernet_kincony_kc868_a8.yaml  # Ethernet (default)
-    wifi.yaml                       # WiFi (alternative)
+    ethernet_kincony_kc868_a8.yaml   # Ethernet of the KC868-A8 (default)
+    ethernet_kincony_kc868_a16.yaml  # Ethernet of the KC868-A16
+    wifi.yaml                        # WiFi (alternative)
   hardware/
     hw_kincony_kc868_a8.yaml        # KinCony KC868-A8 board configuration
     hw_kincony_kc868_a8_pins.yaml   # Physical I/O: phys_input_0..7, phys_relay_0..7 (all a board has to provide)
+    hw_kincony_kc868_a16.yaml       # KinCony KC868-A16 board configuration
+    hw_kincony_kc868_a16_pins.yaml  # Physical I/O: phys_input_0..15, phys_relay_0..15
+    hw_esp32_relay_x2.yaml, hw_esp32_relay_x2_pins.yaml   # ESP32 Relay X2
   features/
     ina219_real.yaml            # INA219 current sensor (optional)
     system_monitor.yaml         # ESP32 diagnostics (heap, uptime, reset reason)
@@ -193,7 +197,7 @@ The file is one flat list of keys; every key has to be present (the shipped file
 |-----|--------|-------------|
 | `name` | text | Device name (`<name>.local`, name in ESPHome and Home Assistant) |
 | `log_level` | `DEBUG` `INFO` `WARN` | Log level (`WARN` for production) |
-| `hardware` | `kincony_kc868_a8` `esp32_relay_x2` | Board: `esphome-roro/hardware/hw_<hardware>.yaml` and `..._pins.yaml` (see "Hardware") |
+| `hardware` | `kincony_kc868_a8` `kincony_kc868_a16` `esp32_relay_x2` | Board: `esphome-roro/hardware/hw_<hardware>.yaml` and `..._pins.yaml` (see "Hardware") |
 | `network` | `ethernet` `wifi` | Network (see "Network"); `esp32_relay_x2` has no Ethernet |
 | `ina219` | `true` `false` | INA219 current sensor on the I2C bus |
 | `debounce_limit_ms` | time | Debounce of the inputs (default `50ms`) |
@@ -236,7 +240,7 @@ The file is one flat list of keys; every key has to be present (the shipped file
 
 ### Wiring
 
-Every relay output and every input of the board gets its function in `roro-config.yaml`, **numbered as printed on the board**: KC868-A8 relays 1–8 and inputs D1–D8 = 1–8, ESP32 Relay X2 relays 1–2 and inputs 1–4. `none` means "not wired". **A function that is not wired does not exist**: it has no entity in Home Assistant and the logic ignores it (an unwired limit switch does not take part, an unwired mount input counts as parked, an unwired E-STOP never triggers). A relay or input can be used for one function only; the exceptions are a toggle drive (open and close on one relay) and one power relay shared by both halves.
+Every relay output and every input of the board gets its function in `roro-config.yaml`, **numbered as printed on the board**: KC868-A8 relays 1–8 and inputs D1–D8 = 1–8, KC868-A16 outputs Y01–Y16 = 1–16 and inputs X01–X16 = 1–16, ESP32 Relay X2 relays 1–2 and inputs 1–4. `none` means "not wired". **A function that is not wired does not exist**: it has no entity in Home Assistant and the logic ignores it (an unwired limit switch does not take part, an unwired mount input counts as parked, an unwired E-STOP never triggers). A relay or input can be used for one function only; the exceptions are a toggle drive (open and close on one relay) and one power relay shared by both halves.
 
 | Key | Description |
 |-----|-------------|
@@ -374,6 +378,13 @@ The board is chosen with `hardware:` in `esphome-roro/config/roro-config.yaml`. 
 - ESP32 with LAN8720 Ethernet
 - 8x digital inputs D1–D8 via PCF8574 I2C expander (`1`–`8` in `roro-config.yaml`)
 - 8x relay outputs via PCF8574 I2C expander (`1`–`8`)
+
+### KinCony KC868-A16 (`kincony_kc868_a16`)
+
+- ESP32 with LAN8720 Ethernet (the ESP32 version, not the A16v3 with ESP32-S3)
+- 16x digital inputs X01–X16 via two PCF8574 (0x22, 0x21) (`1`–`16` in `roro-config.yaml`)
+- 16x **MOSFET outputs** Y01–Y16 via two PCF8574 (0x24, 0x25) (`1`–`16`). They switch the supply voltage of the board (e.g. 12 V) at up to 0.5 A: enough for relay coils, not for motors.
+- Not tested on a real board yet (compiled only).
 
 ### ESP32 Relay X2 (`esp32_relay_x2`), the small first setup
 

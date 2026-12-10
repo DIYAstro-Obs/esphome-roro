@@ -14,8 +14,9 @@ fragt deshalb nie, ob etwas verdrahtet ist, und referenziert **niemals** direkt 
 Was verdrahtet ist, kennt sie nur als Konstante (`roro_has_*` in `roro_config.h`, z. B. für "Limit-Schalter
 vorhanden?").
 
-Die Nummern in `roro-config.yaml` sind die Beschriftung der Platine, ab 1 (KC868-A8: Relais 1–8, D1–D8). Die
-Boards zählen intern ab 0: Ein Slot hängt sich an `phys_relay_(Nummer − 1)` bzw. `phys_input_(Nummer − 1)`.
+Die Nummern in `roro-config.yaml` sind die Beschriftung der Platine, ab 1 (KC868-A8: Relais 1–8, D1–D8; KC868-A16:
+Y01–Y16, X01–X16). Die Boards zählen intern ab 0: Ein Slot hängt sich an `phys_relay_(Nummer − 1)` bzw.
+`phys_input_(Nummer − 1)`.
 
 ```mermaid
 flowchart TB

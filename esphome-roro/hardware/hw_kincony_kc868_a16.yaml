@@ -1,0 +1,49 @@
+# =========================================================
+# KINCONY KC868-A16 HARDWARE DEFINITION (ESP32 version, not the A16v3 with ESP32-S3)
+# This file defines the hardware-specific components and
+# includes the configuration for the virtual interface.
+#
+# Pins after the ESPHome device database (devices.esphome.io, KinCony KC868-A16). The 16 outputs Y01..Y16 are
+# MOSFET outputs (they switch the board's supply voltage, e.g. 12 V, at up to 0.5 A): they drive relay coils,
+# not motors directly. In roro-config.yaml the numbers are as printed: Y01..Y16 = relays 1..16,
+# X01..X16 = inputs 1..16.
+# =========================================================
+
+# --- 1. NETWORK INTERFACE ---
+# Not defined here. Ethernet (LAN8720) or WiFi is selected in ha-roro-controller.yaml
+# via the packages in network/ (exactly one of them).
+
+# --- 2. CORE I2C BUS ---
+# Required for the PCF8574 expanders and the optional INA219 current sensor (0x40)
+i2c:
+  sda: 4
+  scl:
+    number: 5
+    ignore_strapping_warning: true
+  scan: true
+  id: bus_a
+
+# --- 3. I2C PORT EXPANDERS (PCF8574) ---
+pcf8574:
+  - id: "pcf8574_hub_out_1"  # outputs Y01..Y08
+    address: 0x24
+  - id: "pcf8574_hub_out_2"  # outputs Y09..Y16
+    address: 0x25
+  - id: "pcf8574_hub_in_1"   # inputs X01..X08
+    address: 0x22
+  - id: "pcf8574_hub_in_2"   # inputs X09..X16
+    address: 0x21
+
+# --- 4. PHYSICAL I/O ---
+# The inputs and outputs (phys_input_N / phys_relay_N) are in hw_kincony_kc868_a16_pins.yaml.
+
+# --- 5. OTHER PINS OF THE BOARD (not used by the roof controller) ---
+# HT1 / HT2 / HT3: GPIO32 / GPIO33 / GPIO14 (free terminals)
+# Analog inputs A1..A4: GPIO36 / GPIO34 / GPIO35 / GPIO39
+# RS485: TX GPIO13, RX GPIO16
+# 433 MHz receiver GPIO2, sender GPIO15 (strapping pins; KinCony advises to remove the modules for flashing)
+
+# =========================================================
+# NOTES:
+# - Which relay / input is used for what is set in esphome-roro/config/roro-config.yaml
+# =========================================================

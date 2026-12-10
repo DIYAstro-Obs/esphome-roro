@@ -79,6 +79,9 @@ INVALID = [
     ({**RELAY_BOARD, "relay_siren": 3}, "CONFIG_ERROR_a_relay_number_does_not_exist_on_this_board"),
     ({**RELAY_BOARD, "input_estop": 5}, "CONFIG_ERROR_an_input_number_does_not_exist_on_this_board"),
     ({**RELAY_BOARD, "ina219": "true"}, "CONFIG_ERROR_this_board_has_no_i2c_bus_for_the_ina219_set_ina219_to_false"),
+    # the KC868-A16: outputs Y01..Y16 and inputs X01..X16 = 1..16
+    ({"hardware": "kincony_kc868_a16", "relay_siren": 17}, "CONFIG_ERROR_a_relay_number_does_not_exist_on_this_board"),
+    ({"hardware": "kincony_kc868_a16", "input_estop": 17}, "CONFIG_ERROR_an_input_number_does_not_exist_on_this_board"),
 ]
 
 
@@ -101,6 +104,7 @@ VALID = [
     ),
     pytest.param({**DUAL, "relay_power_h1": 5, "relay_power_h2": 5}, id="one power relay for both halves"),
     pytest.param({"relay_aux_8": 8, "input_estop": 8}, id="the highest numbers of the board"),
+    pytest.param({"hardware": "kincony_kc868_a16", "relay_siren": 16, "input_estop": 16}, id="KC868-A16, the highest numbers"),
     pytest.param(
         {"input_estop": 5, "input_unsafe_1": 6, "input_mount_parked": 7, "nc_inputs": [5, 7]}, id="NC inputs that are wired"
     ),

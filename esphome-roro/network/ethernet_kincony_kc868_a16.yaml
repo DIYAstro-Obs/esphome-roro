@@ -1,0 +1,22 @@
+# =========================================================
+# NETWORK: Ethernet (KinCony KC868-A16, LAN8720)
+#
+# Include exactly ONE network package in ha-roro-controller.yaml (chosen by network: in roro-config.yaml).
+# ESPHome does not allow Ethernet and WiFi at the same time.
+# =========================================================
+#
+# Default: DHCP. For a fixed address either reserve one in your router
+# (by MAC address) or enable manual_ip below and add static_ip, gateway
+# and subnet to your secrets.yaml.
+ethernet:
+  type: LAN8720
+  mdc_pin: GPIO23
+  mdio_pin: GPIO18
+  phy_addr: 0
+  clk:
+    mode: CLK_OUT
+    pin: 17
+  # manual_ip:
+  #   static_ip: !secret static_ip
+  #   gateway: !secret gateway
+  #   subnet: !secret subnet
