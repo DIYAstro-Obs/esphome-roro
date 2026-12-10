@@ -3,7 +3,8 @@
 # Physical I/O only: the 8 optocoupler inputs and the 8 relay outputs (PCF8574 expanders).
 #
 # This is all a board has to provide: phys_input_0..N (binary sensors, "on" = signal active) and
-# phys_relay_0..N (switches, "on" = relay energized). Which of them is used for what is decided by
+# phys_relay_0..N (switches, "on" = relay energized). The index is the number in roro-config.yaml minus 1:
+# D1 = input 1 = phys_input_0, relay 1 = phys_relay_0. Which of them is used for what is decided by
 # esphome-roro/config/roro-config.yaml; the slot files in esphome-roro/core/slots/ attach to these ids.
 # =========================================================
 

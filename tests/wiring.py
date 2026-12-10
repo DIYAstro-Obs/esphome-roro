@@ -1,7 +1,8 @@
 """Wiring of the simulated installations: which relay / input of the simulated board is used for what.
 
 Relays and inputs are compile-time settings (esphome-roro/config/roro-config.yaml), so every wiring is its own
-simulation build. A *layout* is a named wiring; `config_keys()` turns a build into the keys of roro-config.yaml.
+simulation build. The numbers here are the simulated channels 0..15 (Hardware Relay N, Sim Input N);
+roro-config.yaml numbers them as printed on a board, so build_sim.py writes channel + 1. A *layout* is a named wiring; `config_keys()` turns a build into the keys of roro-config.yaml.
 The roof model (tests/sim/build_sim.py) drives the limit switch inputs, the tests drive the others with the
 `Sim Input N` switches.
 

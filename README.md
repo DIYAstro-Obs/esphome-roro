@@ -236,7 +236,7 @@ The file is one flat list of keys; every key has to be present (the shipped file
 
 ### Wiring
 
-Every relay output and every input of the board (KC868-A8: 0–7) gets its function in `roro-config.yaml`; `none` means "not wired". **A function that is not wired does not exist**: it has no entity in Home Assistant and the logic ignores it (an unwired limit switch does not take part, an unwired mount input counts as parked, an unwired E-STOP never triggers). A relay or input can be used for one function only; the exceptions are a toggle drive (open and close on one relay) and one power relay shared by both halves.
+Every relay output and every input of the board gets its function in `roro-config.yaml`, **numbered as printed on the board**: KC868-A8 relays 1–8 and inputs D1–D8 = 1–8, ESP32 Relay X2 relays 1–2 and inputs 1–4. `none` means "not wired". **A function that is not wired does not exist**: it has no entity in Home Assistant and the logic ignores it (an unwired limit switch does not take part, an unwired mount input counts as parked, an unwired E-STOP never triggers). A relay or input can be used for one function only; the exceptions are a toggle drive (open and close on one relay) and one power relay shared by both halves.
 
 | Key | Description |
 |-----|-------------|
@@ -252,7 +252,7 @@ Every relay output and every input of the board (KC868-A8: 0–7) gets its funct
 | `input_wall_open`, `input_wall_close` | Wall buttons to start the open / close sequence |
 | `input_mount_parked` | Signal that the telescope mount is in its park position |
 | `input_unsafe_1` … `input_unsafe_4` | Unsafe condition inputs (rain, wind, power failure, ...) |
-| `nc_inputs` | List of inputs wired normally closed, e.g. `[4, 6]` (see below) |
+| `nc_inputs` | List of inputs wired normally closed, e.g. `[5, 7]` (see below) |
 
 ### Input Polarity (`nc_inputs`)
 
@@ -359,6 +359,8 @@ Each has a configurable startup state (`Aux Switch N - Start ON`): if enabled, t
 
 ## Migration from earlier versions
 
+From this version on relays and inputs in `roro-config.yaml` are **numbered as printed on the board**, starting at 1 (before: from 0). Add 1 to every relay and input number of an existing `roro-config.yaml`, including `nc_inputs` (KC868-A8: relay `0` is now `1`, input `0` is now `1` = D1). The entities keep their names.
+
 From this version on the operating values (travel times, delays, impulse durations, ...) are only created for the functions the installation wires (see "Timing Settings"). The entities of a value that is not created any more stay behind in Home Assistant as unavailable and can be deleted. A roof with **one half** also lost the suffix `(Half 1)`: `Motor Open (Half 1)` is now `Motor Open` (entity ID without `_half_1`), likewise `Motor Close`, `Limit Open`, `Limit Close`, the two aux limits, `Travel Time Open / Close` and `Impulse Duration`. The renamed numbers start with their defaults once; automations and dashboards that use the old entity IDs have to be changed. A roof with two halves keeps the names.
 
 Earlier versions chose the relays and inputs in Home Assistant (the selects `Motor Open (Half 1)`, `Limit Open (Half 1)`, `E-Stop Input`, `Unsafe Input N`, `Auxiliary Switch N - Relay`, `Power Relay (Half N)`, `Siren-Horn Relay`, `Mount Parked Input`, `Wall Button ... Input` and the switches `Input N - Normally Closed`). They are gone: enter the wiring in `roro-config.yaml` (see "Wiring"). In Home Assistant the old entities stay behind as unavailable and can be deleted. The sensors `Limit ...`, `Unsafe Input N` and `Mount Parked` and the switches `Motor ...` and `Auxiliary Switch N` keep their names but exist only for what is wired. The limit options `always_on` / `always_off` do not exist any more. The operating values keep their values (and, for two halves, their names; for one half see above).
@@ -370,8 +372,8 @@ The board is chosen with `hardware:` in `esphome-roro/config/roro-config.yaml`. 
 ### KinCony KC868-A8 (`kincony_kc868_a8`)
 
 - ESP32 with LAN8720 Ethernet
-- 8x digital inputs via PCF8574 I2C expander
-- 8x relay outputs via PCF8574 I2C expander
+- 8x digital inputs D1–D8 via PCF8574 I2C expander (`1`–`8` in `roro-config.yaml`)
+- 8x relay outputs via PCF8574 I2C expander (`1`–`8`)
 
 ### ESP32 Relay X2 (`esp32_relay_x2`), the small first setup
 
@@ -379,9 +381,9 @@ The board is chosen with `hardware:` in `esphome-roro/config/roro-config.yaml`. 
 
 | In `roro-config.yaml` | GPIO | Used by the example |
 |-----------------------|------|---------------------|
-| relay `0` / `1` | 16 / 17 (active high) | motor open / close |
-| input `0` / `1` | 32 / 33 | limit switch open / close |
-| input `2` / `3` | 25 / 26 | unsafe input 1 / 2 |
+| relay `1` / `2` | 16 / 17 (active high) | motor open / close |
+| input `1` / `2` | 32 / 33 | limit switch open / close |
+| input `3` / `4` | 25 / 26 | unsafe input 1 / 2 |
 
 An input is active when a contact pulls it to GND (internal pull-up). The example `esphome-roro/config/examples/esp32-relay-x2_minimal.yaml` wires one roof half with two limit switches and two unsafe inputs; everything else is `none` and does not exist.
 

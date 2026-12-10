@@ -274,8 +274,9 @@ def _yaml_value(value) -> str:
 
 def sim_config(roof_mode: str, control: str, limit_logic: str, layout: str) -> str:
     """The flat roro-config.yaml of a simulation build (the same keys a user edits, plus sim_* keys of the model)."""
-    keys = wiring.config_keys(roof_mode, control, layout)
-    nc = wiring.nc_inputs(roof_mode, layout)
+    # roro-config.yaml numbers relays / inputs as printed on a board (1..16); the simulated channels are 0..15
+    keys = {k: (v + 1 if isinstance(v, int) else v) for k, v in wiring.config_keys(roof_mode, control, layout).items()}
+    nc = [n + 1 for n in wiring.nc_inputs(roof_mode, layout)]
     head = {
         "name": DEVICE,
         "log_level": "DEBUG",

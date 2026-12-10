@@ -4,8 +4,8 @@
 #
 # Copy this file over esphome-roro/config/roro-config.yaml. WiFi only: wifi_ssid / wifi_password go into secrets.yaml.
 #
-# Relays   0 / 1   pulse "open" / pulse "close" to the drive (GPIO16 / GPIO17)
-# Inputs   0 / 1   limit switch open / close (GPIO32 / GPIO33), HIGH when the roof stands on the switch
+# Relays   1 / 2   pulse "open" / pulse "close" to the drive (GPIO16 / GPIO17)
+# Inputs   1 / 2   limit switch open / close (GPIO32 / GPIO33), HIGH when the roof stands on the switch
 #
 # How it runs: a pulse on the relay of the direction starts the drive, it then runs by itself until its own end stop. The
 # controller waits for the limit switch (or the travel time) and reports the roof OPEN / CLOSED.
@@ -15,7 +15,7 @@
 #   Warning Delay               default 5 s of waiting before every movement (the siren would sound); 0 = start at once
 #   Unsafe Condition Action     default `none`; wire unsafe inputs (input_unsafe_1 / 2 below) before you set auto_close
 #
-# Inputs 0 and 1 are listed in nc_inputs because the limit switches are HIGH at the stop: the logic is inverted, so
+# Inputs 1 and 2 are listed in nc_inputs because the limit switches are HIGH at the stop: the logic is inverted, so
 # "on" means "the roof stands on this switch". The idle level of the input has to be LOW: the internal pull-up of the
 # board holds an input high, so add an external pull-down (4.7 to 10 kOhm from the input to GND) or use a sensor that
 # drives its output low by itself. The inputs take 3.3 V at most; for 12 / 24 V use a voltage divider or an optocoupler.
@@ -35,8 +35,8 @@ drive: impulse
 limit_logic_open: primary
 limit_logic_close: primary
 
-relay_open_h1: 0
-relay_close_h1: 1
+relay_open_h1: 1
+relay_close_h1: 2
 relay_open_h2: none
 relay_close_h2: none
 relay_power_h1: none
@@ -52,8 +52,8 @@ relay_aux_6: none
 relay_aux_7: none
 relay_aux_8: none
 
-input_limit_open_h1: 0
-input_limit_close_h1: 1
+input_limit_open_h1: 1
+input_limit_close_h1: 2
 input_limit_open_aux_h1: none
 input_limit_close_aux_h1: none
 input_limit_open_h2: none
@@ -70,4 +70,4 @@ input_unsafe_2: none
 input_unsafe_3: none
 input_unsafe_4: none
 
-nc_inputs: [0, 1]
+nc_inputs: [1, 2]

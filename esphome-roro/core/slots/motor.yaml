@@ -21,6 +21,6 @@ switch:
           then:
             - switch.turn_off: ${other}
             - delay: 300ms
-      - switch.turn_on: phys_relay_${relay}
+      - switch.turn_on: phys_relay_${(relay | int) - 1}
     turn_off_action:
-      - switch.turn_off: phys_relay_${relay}
+      - switch.turn_off: phys_relay_${(relay | int) - 1}

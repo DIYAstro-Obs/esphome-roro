@@ -3,11 +3,11 @@
 #
 # Copy this file over esphome-roro/config/roro-config.yaml and adjust it to your wiring.
 #
-# Relays   0 / 1  half 1 open / close        4  power relay of both halves (one shared relay)
-#          2 / 3  half 2 open / close        5  warning siren
-#          6, 7   auxiliary switches (flat light, dew heater)
-# Inputs   0 / 1  half 1 limit switches open / close, 2 / 3 half 2
-#          4  E-STOP loop (wired normally closed)   5  rain sensor   6  mount parked   7  wall button open
+# Relays   1 / 2  half 1 open / close        5  power relay of both halves (one shared relay)
+#          3 / 4  half 2 open / close        6  warning siren
+#          7, 8   auxiliary switches (flat light, dew heater)
+# Inputs   D1 / D2  half 1 limit switches open / close, D3 / D4 half 2
+#          D5  E-STOP loop (wired normally closed)   D6  rain sensor   D7  mount parked   D8  wall button open
 # =========================================================
 name: ha-roro-controller
 log_level: INFO
@@ -21,16 +21,16 @@ drive: relay
 limit_logic_open: primary
 limit_logic_close: primary
 
-relay_open_h1: 0
-relay_close_h1: 1
-relay_open_h2: 2
-relay_close_h2: 3
-relay_power_h1: 4
-relay_power_h2: 4
-relay_siren: 5
+relay_open_h1: 1
+relay_close_h1: 2
+relay_open_h2: 3
+relay_close_h2: 4
+relay_power_h1: 5
+relay_power_h2: 5
+relay_siren: 6
 
-relay_aux_1: 6
-relay_aux_2: 7
+relay_aux_1: 7
+relay_aux_2: 8
 relay_aux_3: none
 relay_aux_4: none
 relay_aux_5: none
@@ -38,22 +38,22 @@ relay_aux_6: none
 relay_aux_7: none
 relay_aux_8: none
 
-input_limit_open_h1: 0
-input_limit_close_h1: 1
+input_limit_open_h1: 1
+input_limit_close_h1: 2
 input_limit_open_aux_h1: none
 input_limit_close_aux_h1: none
-input_limit_open_h2: 2
-input_limit_close_h2: 3
+input_limit_open_h2: 3
+input_limit_close_h2: 4
 input_limit_open_aux_h2: none
 input_limit_close_aux_h2: none
 
-input_estop: 4
-input_wall_open: 7
+input_estop: 5
+input_wall_open: 8
 input_wall_close: none
-input_mount_parked: 6
-input_unsafe_1: 5
+input_mount_parked: 7
+input_unsafe_1: 6
 input_unsafe_2: none
 input_unsafe_3: none
 input_unsafe_4: none
 
-nc_inputs: [4]
+nc_inputs: [5]

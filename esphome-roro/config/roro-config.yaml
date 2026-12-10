@@ -5,7 +5,8 @@
 # It is one flat list of keys; every key has to be present. Wrong values stop the build with a
 # message that names the problem (esphome-roro/config/checks.yaml).
 #
-# Wiring: a number is the relay output / optocoupler input of the board (KC868-A8: 0..7),
+# Wiring: a number is the relay output / input as printed on the board (KC868-A8: relays 1..8, inputs
+# D1..D8 = 1..8; ESP32 Relay X2: relays 1..2, inputs 1..4),
 # `none` means "not used". A function that is not wired does not exist (no entity in Home Assistant).
 # Operating values (travel times, delays, impulse duration, unsafe action, siren on/off, ...) are
 # not set here but in Home Assistant.
@@ -29,8 +30,8 @@ limit_logic_close: primary    # a limit switch that is not wired does not take p
 # relay drive: the motor runs while its relay is on. impulse drive: a short pulse starts the drive;
 # with open and close on the SAME relay the drive is a toggle drive (a pulse stops a running roof or
 # starts it the other way).
-relay_open_h1: 0
-relay_close_h1: 1
+relay_open_h1: 1
+relay_close_h1: 2
 relay_open_h2: none           # half 2 only with roof_mode dual_sync / dual_stagger
 relay_close_h2: none
 relay_power_h1: none          # power relay of the drive (switched on before, off after the movement)
@@ -48,8 +49,8 @@ relay_aux_7: none
 relay_aux_8: none
 
 # --- inputs: limit switches (primary and optional aux switch per direction and half) ---
-input_limit_open_h1: 0
-input_limit_close_h1: 1
+input_limit_open_h1: 1
+input_limit_close_h1: 2
 input_limit_open_aux_h1: none
 input_limit_close_aux_h1: none
 input_limit_open_h2: none
@@ -68,4 +69,4 @@ input_unsafe_3: none
 input_unsafe_4: none
 
 # --- inputs wired normally closed (the contact opens when the signal is active, e.g. E-STOP loop) ---
-nc_inputs: []                 # list of input numbers, e.g. [4] or [0, 1, 4]
+nc_inputs: []                 # list of input numbers, e.g. [5] or [1, 2, 5]

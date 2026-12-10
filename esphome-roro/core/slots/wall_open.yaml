@@ -5,7 +5,7 @@
 # =========================================================
 binary_sensor:
   - platform: copy
-    source_id: phys_input_${pin}
+    source_id: phys_input_${(pin | int) - 1}
     id: wall_button_open
     name: "Wall Button Open"
     internal: true

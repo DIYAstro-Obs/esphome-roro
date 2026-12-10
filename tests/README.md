@@ -56,7 +56,8 @@ The simulation uses port 6053, run only one pytest process at a time. The first 
 | `ci/` | Dummy secrets for the firmware compile (CI and local; the network variant is `esphome -s network wifi ...`) |
 | `run_checks.py` | Local runner (started by `scripts/check.ps1`): firmware compile + tests in WSL |
 
-Simulated wiring (relays 0/1 = H1 open/close, 2/3 = H2, 4/5 = power relays, 6 = siren, 7/8 = aux switches;
+Simulated wiring (channels; roro-config.yaml of a build gets channel + 1, as printed on a board)
+(relays 0/1 = H1 open/close, 2/3 = H2, 4/5 = power relays, 6 = siren, 7/8 = aux switches;
 inputs 0/1 = H1 limits open/close, 2/3 = H2, 4 = E-STOP, 5 = rain, 6 = mount parked, 7 = wall button open,
 8/9/10 = unsafe 2/3/4, 11 = wall button close, 12..15 = aux limit switches) is documented in `wiring.py`.
 The roof model has three drive types, fixed by the control of the build: `relay` (moves while the relay is

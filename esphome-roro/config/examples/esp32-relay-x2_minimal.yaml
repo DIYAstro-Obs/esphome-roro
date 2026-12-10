@@ -5,9 +5,9 @@
 # Copy this file over esphome-roro/config/roro-config.yaml. WiFi only: wifi_ssid / wifi_password go into secrets.yaml.
 # Everything that is `none` does not exist: no entity in Home Assistant, no function.
 #
-# Relays   0 / 1   open / close motor (GPIO16 / GPIO17)
-# Inputs   0 / 1   limit switch open / close (GPIO32 / GPIO33)
-#          2 / 3   unsafe input 1 / 2 (GPIO25 / GPIO26)
+# Relays   1 / 2   open / close motor (GPIO16 / GPIO17)
+# Inputs   1 / 2   limit switch open / close (GPIO32 / GPIO33)
+#          3 / 4   unsafe input 1 / 2 (GPIO25 / GPIO26)
 #
 # The inputs of the board are NOT isolated. Wire contacts to GND (an active signal pulls the input low); for a long
 # cable add an external pull-up (1 to 10 kOhm to 3.3 V) or use an optocoupler. Put the limit switches additionally in
@@ -29,8 +29,8 @@ drive: relay
 limit_logic_open: primary
 limit_logic_close: primary
 
-relay_open_h1: 0
-relay_close_h1: 1
+relay_open_h1: 1
+relay_close_h1: 2
 relay_open_h2: none
 relay_close_h2: none
 relay_power_h1: none
@@ -46,8 +46,8 @@ relay_aux_6: none
 relay_aux_7: none
 relay_aux_8: none
 
-input_limit_open_h1: 0
-input_limit_close_h1: 1
+input_limit_open_h1: 1
+input_limit_close_h1: 2
 input_limit_open_aux_h1: none
 input_limit_close_aux_h1: none
 input_limit_open_h2: none
@@ -59,8 +59,8 @@ input_estop: none
 input_wall_open: none
 input_wall_close: none
 input_mount_parked: none
-input_unsafe_1: 2
-input_unsafe_2: 3
+input_unsafe_1: 3
+input_unsafe_2: 4
 input_unsafe_3: none
 input_unsafe_4: none
 

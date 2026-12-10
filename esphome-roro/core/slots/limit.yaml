@@ -7,7 +7,7 @@
 # =========================================================
 binary_sensor:
   - platform: copy
-    source_id: phys_input_${pin}
+    source_id: phys_input_${(pin | int) - 1}
     id: ${id}
     name: "${name}"
     filters:

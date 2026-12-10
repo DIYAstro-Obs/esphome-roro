@@ -37,7 +37,7 @@ number:
 
 binary_sensor:
   - platform: copy
-    source_id: phys_input_${pin}
+    source_id: phys_input_${(pin | int) - 1}
     id: unsafe_input_${n}
     name: "Unsafe Input ${n}"
     icon: "mdi:alert"
