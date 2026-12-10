@@ -18,6 +18,12 @@ Die Nummern in `roro-config.yaml` sind die Beschriftung der Platine, ab 1 (KC868
 Y01–Y16, X01–X16). Die Boards zählen intern ab 0: Ein Slot hängt sich an `phys_relay_(Nummer − 1)` bzw.
 `phys_input_(Nummer − 1)`.
 
+**Zwei Antriebe pro Hälfte:** Die Logik schaltet `logical_motor_open` usw.; das ist ein internes Paar
+(`slots/motor_pair.yaml`), das den ersten Antrieb (`motor_relay_open`, Entity "Motor Open") und den zweiten
+(`motor_relay_open_aux`, Entity "Motor Open Aux", aus `relay_open_aux_h1`) gemeinsam schaltet. Ohne zweiten Antrieb
+ist dessen Schalter ein Platzhalter. Die Handschalter in HA sind die einzelnen Antriebe, jeweils mit eigener
+Verriegelung gegen ihre Gegenrichtung.
+
 ```mermaid
 flowchart TB
     HA["Home Assistant\ncover_observatory_roof"]

@@ -64,18 +64,44 @@ packages:
     file: core/slots/cfg_unknown_policy${'' if [input_unsafe_1, input_unsafe_2, input_unsafe_3, input_unsafe_4] | reject('equalto', 'none') | list | length > 0 else '_off'}.yaml
 
   # --- relay outputs -----------------------------------------------------------------------
+  # one switch per relay and drive (the manual override in Home Assistant); the second drive of a half is "Aux"
   motor_open_h1: !include
     file: core/slots/motor${'_off' if relay_open_h1 == 'none' else ''}.yaml
-    vars: {id: logical_motor_open, other: logical_motor_close, name: "Motor Open${'' if roof_mode == 'single' else ' (Half 1)'}", icon: "mdi:arrow-up-bold", relay: "${relay_open_h1}"}
+    vars: {id: motor_relay_open, other: motor_relay_close, name: "Motor Open${'' if roof_mode == 'single' else ' (Half 1)'}", icon: "mdi:arrow-up-bold", relay: "${relay_open_h1}"}
   motor_close_h1: !include
     file: core/slots/motor${'_off' if relay_close_h1 == 'none' else ''}.yaml
-    vars: {id: logical_motor_close, other: logical_motor_open, name: "Motor Close${'' if roof_mode == 'single' else ' (Half 1)'}", icon: "mdi:arrow-down-bold", relay: "${relay_close_h1}"}
+    vars: {id: motor_relay_close, other: motor_relay_open, name: "Motor Close${'' if roof_mode == 'single' else ' (Half 1)'}", icon: "mdi:arrow-down-bold", relay: "${relay_close_h1}"}
+  motor_open_aux_h1: !include
+    file: core/slots/motor${'_off' if relay_open_aux_h1 == 'none' else ''}.yaml
+    vars: {id: motor_relay_open_aux, other: motor_relay_close_aux, name: "Motor Open Aux${'' if roof_mode == 'single' else ' (Half 1)'}", icon: "mdi:arrow-up-bold-outline", relay: "${relay_open_aux_h1}"}
+  motor_close_aux_h1: !include
+    file: core/slots/motor${'_off' if relay_close_aux_h1 == 'none' else ''}.yaml
+    vars: {id: motor_relay_close_aux, other: motor_relay_open_aux, name: "Motor Close Aux${'' if roof_mode == 'single' else ' (Half 1)'}", icon: "mdi:arrow-down-bold-outline", relay: "${relay_close_aux_h1}"}
   motor_open_h2: !include
     file: core/slots/motor${'_off' if relay_open_h2 == 'none' else ''}.yaml
-    vars: {id: logical_motor_open_2, other: logical_motor_close_2, name: "Motor Open (Half 2)", icon: "mdi:arrow-up-bold-box-outline", relay: "${relay_open_h2}"}
+    vars: {id: motor_relay_open_2, other: motor_relay_close_2, name: "Motor Open (Half 2)", icon: "mdi:arrow-up-bold-box-outline", relay: "${relay_open_h2}"}
   motor_close_h2: !include
     file: core/slots/motor${'_off' if relay_close_h2 == 'none' else ''}.yaml
-    vars: {id: logical_motor_close_2, other: logical_motor_open_2, name: "Motor Close (Half 2)", icon: "mdi:arrow-down-bold-box-outline", relay: "${relay_close_h2}"}
+    vars: {id: motor_relay_close_2, other: motor_relay_open_2, name: "Motor Close (Half 2)", icon: "mdi:arrow-down-bold-box-outline", relay: "${relay_close_h2}"}
+  motor_open_aux_h2: !include
+    file: core/slots/motor${'_off' if relay_open_aux_h2 == 'none' else ''}.yaml
+    vars: {id: motor_relay_open_aux_2, other: motor_relay_close_aux_2, name: "Motor Open Aux (Half 2)", icon: "mdi:arrow-up-bold-box-outline", relay: "${relay_open_aux_h2}"}
+  motor_close_aux_h2: !include
+    file: core/slots/motor${'_off' if relay_close_aux_h2 == 'none' else ''}.yaml
+    vars: {id: motor_relay_close_aux_2, other: motor_relay_open_aux_2, name: "Motor Close Aux (Half 2)", icon: "mdi:arrow-down-bold-box-outline", relay: "${relay_close_aux_h2}"}
+  # what the logic switches: both drives of a half and direction together
+  pair_open_h1: !include
+    file: core/slots/motor_pair.yaml
+    vars: {id: logical_motor_open, primary: motor_relay_open, aux: motor_relay_open_aux}
+  pair_close_h1: !include
+    file: core/slots/motor_pair.yaml
+    vars: {id: logical_motor_close, primary: motor_relay_close, aux: motor_relay_close_aux}
+  pair_open_h2: !include
+    file: core/slots/motor_pair.yaml
+    vars: {id: logical_motor_open_2, primary: motor_relay_open_2, aux: motor_relay_open_aux_2}
+  pair_close_h2: !include
+    file: core/slots/motor_pair.yaml
+    vars: {id: logical_motor_close_2, primary: motor_relay_close_2, aux: motor_relay_close_aux_2}
   power_h1: !include
     file: core/slots/${'power' if relay_power_h1 != 'none' else 'motor_off'}.yaml
     vars: {id: logical_power_h1, half: H1, relay: "${relay_power_h1}"}

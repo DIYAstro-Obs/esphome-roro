@@ -33,7 +33,7 @@ esphome-roro/
   roro.yaml                     # The roof controller itself (board independent): includes everything below
   config/
     roro-config.yaml            # THE file to edit: device, board, network, roof mode, drive, limit logic, wiring
-    examples/                   # Ready-made roro-config.yaml files (two halves with relays, single toggle drive, minimum)
+    examples/                   # Ready-made roro-config.yaml files (two halves with relays, four drives on the A16, single toggle drive, minimum)
     checks.yaml, checks/        # Wrong values in roro-config.yaml stop with a message that names the problem
   core/
     boot.yaml                   # Device name, compile-time constants (build flags), boot actions
@@ -180,7 +180,9 @@ The device reports the roof through the cover `Observatory Roof` and two text se
 
 ### Manual override
 
-The switches `Motor Open` and `Motor Close` (for a dual roof `Motor Open (Half 1)`, `Motor Close (Half 1)` and `... (Half 2)`) are visible in Home Assistant as a manual emergency override, for example when the cover entity hangs. They drive the motor relays directly: **they bypass limit switches, travel time, unsafe checks and the E-STOP lock, and the motor runs until you switch it off.** The two directions of one half are interlocked: switching one on first switches the opposite off and waits 300 ms for the relay to drop out. The switches are always off after a reboot.
+The switches `Motor Open` and `Motor Close` (for a dual roof `Motor Open (Half 1)`, `Motor Close (Half 1)` and `... (Half 2)`) are visible in Home Assistant as a manual emergency override, for example when the cover entity hangs. They drive the motor relays directly: **they bypass limit switches, travel time, unsafe checks and the E-STOP lock, and the motor runs until you switch it off.** The two directions of one drive are interlocked: switching one on first switches the opposite off and waits 300 ms for the relay to drop out. The switches are always off after a reboot.
+
+A half with a second drive (aux relays, see "Wiring") has the switches `Motor Open Aux` and `Motor Close Aux` as well. Each switch moves only its own drive, for example to adjust one side of a half; the sequences, Stop and the E-STOP always switch both drives of a half together. Wire the limit switches of each drive into its own relay coils (end stop in hardware), because a manual switch does not look at them.
 
 ## Configuration
 
@@ -246,6 +248,7 @@ Every relay output and every input of the board gets its function in `roro-confi
 |-----|-------------|
 | `relay_open_h1`, `relay_close_h1` | Motor relays of half 1 (required). The same relay for both: toggle drive (`drive: impulse` only) |
 | `relay_open_h2`, `relay_close_h2` | Motor relays of half 2 (required with `dual_sync` / `dual_stagger`, `none` with `single`) |
+| `relay_open_aux_h1`, `relay_close_aux_h1`, `..._aux_h2` | Motor relays of a **second drive** of the half (e.g. one linear actuator per side): switched together with the first drive, own manual switches `Motor Open Aux` / `Motor Close Aux`. Both or none; with limit switches `limit_logic_open` and `limit_logic_close` have to be `and` (the half has reached its end when both drives have) |
 | `relay_power_h1`, `relay_power_h2` | Power relay of the drive (switched on before, off after a movement) |
 | `relay_siren` | Relay for the warning horn / siren |
 | `relay_aux_1` … `relay_aux_8` | Auxiliary switches (lights, dew heaters, ...): entity `Auxiliary Switch N` |
@@ -264,7 +267,7 @@ An input is active when its signal is on (**NO**, normally open: the contact clo
 
 ### Checks
 
-A wrong `roro-config.yaml` stops `esphome config`, compile and Install with `Error including file '.../CONFIG_ERROR_<problem>.yaml'`; the file name says what is wrong, for example `a_relay_is_used_for_two_functions`, `an_input_number_does_not_exist_on_this_board`, `a_dual_roof_needs_relay_open_h2_and_relay_close_h2`, `open_and_close_on_the_same_relay_needs_drive_impulse` or `nc_inputs_lists_an_input_that_is_not_wired` (`esphome-roro/config/checks.yaml` has them all).
+A wrong `roro-config.yaml` stops `esphome config`, compile and Install with `Error including file '.../CONFIG_ERROR_<problem>.yaml'`; the file name says what is wrong, for example `a_relay_is_used_for_two_functions`, `an_input_number_does_not_exist_on_this_board`, `a_dual_roof_needs_relay_open_h2_and_relay_close_h2`, `open_and_close_on_the_same_relay_needs_drive_impulse`, `aux_relays_need_limit_logic_and` or `nc_inputs_lists_an_input_that_is_not_wired` (`esphome-roro/config/checks.yaml` has them all).
 
 ---
 
@@ -363,7 +366,7 @@ Each has a configurable startup state (`Aux Switch N - Start ON`): if enabled, t
 
 ## Migration from earlier versions
 
-From this version on relays and inputs in `roro-config.yaml` are **numbered as printed on the board**, starting at 1 (before: from 0). Add 1 to every relay and input number of an existing `roro-config.yaml`, including `nc_inputs` (KC868-A8: relay `0` is now `1`, input `0` is now `1` = D1). The entities keep their names.
+From this version on relays and inputs in `roro-config.yaml` are **numbered as printed on the board**, starting at 1 (before: from 0). Add 1 to every relay and input number of an existing `roro-config.yaml`, including `nc_inputs` (KC868-A8: relay `0` is now `1`, input `0` is now `1` = D1). The four new keys `relay_open_aux_h1`, `relay_close_aux_h1`, `relay_open_aux_h2`, `relay_close_aux_h2` have to be added (`none` when not used). The entities keep their names.
 
 From this version on the operating values (travel times, delays, impulse durations, ...) are only created for the functions the installation wires (see "Timing Settings"). The entities of a value that is not created any more stay behind in Home Assistant as unavailable and can be deleted. A roof with **one half** also lost the suffix `(Half 1)`: `Motor Open (Half 1)` is now `Motor Open` (entity ID without `_half_1`), likewise `Motor Close`, `Limit Open`, `Limit Close`, the two aux limits, `Travel Time Open / Close` and `Impulse Duration`. The renamed numbers start with their defaults once; automations and dashboards that use the old entity IDs have to be changed. A roof with two halves keeps the names.
 
@@ -383,7 +386,7 @@ The board is chosen with `hardware:` in `esphome-roro/config/roro-config.yaml`. 
 
 - ESP32 with LAN8720 Ethernet (the ESP32 version, not the A16v3 with ESP32-S3)
 - 16x digital inputs X01–X16 via two PCF8574 (0x22, 0x21) (`1`–`16` in `roro-config.yaml`)
-- 16x **MOSFET outputs** Y01–Y16 via two PCF8574 (0x24, 0x25) (`1`–`16`). They switch the supply voltage of the board (e.g. 12 V) at up to 0.5 A: enough for relay coils, not for motors.
+- 16x **MOSFET outputs** Y01–Y16 via two PCF8574 (0x24, 0x25) (`1`–`16`). They switch the supply voltage of the board (e.g. 12 V) at up to 0.5 A: enough for relay coils, not for motors. The example `kc868-a16_two-halves-four-drives.yaml` drives four linear actuators with two Kfz changeover relays each, the limit switches in the coil circuits, and a main contactor of the motor supply as power relay.
 - Not tested on a real board yet (compiled only).
 
 ### ESP32 Relay X2 (`esp32_relay_x2`), the small first setup

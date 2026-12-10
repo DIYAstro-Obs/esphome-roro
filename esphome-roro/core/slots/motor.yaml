@@ -1,9 +1,10 @@
 # =========================================================
-# SLOT: roof motor output (one direction of one roof half) on a relay
-# Included with: id, other (the opposite direction of the same half), name, icon, relay
+# SLOT: roof motor output (one direction of one drive) on a relay
+# Included with: id, other (the opposite direction of the same drive), name, icon, relay
 #
-# The switch is visible in Home Assistant as the manual emergency override. The two directions of one
-# half are interlocked: the opposite direction is switched off first and the relay gets 300 ms to drop out
+# The switch is visible in Home Assistant as the manual emergency override (and for adjusting one drive of a
+# half that has two). The logic switches the pair of the half (motor_pair.yaml). The two directions of one
+# drive are interlocked: the opposite direction is switched off first and the relay gets 300 ms to drop out
 # (H-bridge). optimistic keeps the reported state correct; ALWAYS_OFF prevents a restored ON state from
 # starting a motor at boot.
 # =========================================================

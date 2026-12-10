@@ -7,7 +7,8 @@ The roof model (tests/sim/build_sim.py) drives the limit switch inputs, the test
 `Sim Input N` switches.
 
 Relays:  0/1 = H1 open/close, 2/3 = H2 open/close (a toggle drive uses 0 for H1 and 2 for H2 for both),
-         4/5 = power relay H1/H2, 6 = siren, 7/8 = auxiliary switch 1/2
+         4/5 = power relay H1/H2, 6 = siren, 7/8 = auxiliary switch 1/2,
+         9/10 = second drive (aux relays) of H1 open/close, 11/12 = of H2
 Inputs:  0/1 = H1 limit open/close, 2/3 = H2, 4 = E-STOP, 5 = rain (unsafe 1), 6 = mount parked,
          7 = wall button open, 8/9/10 = unsafe 2/3/4, 11 = wall button close,
          12/13 = H1 aux limit open/close, 14/15 = H2 aux limit open/close
@@ -19,6 +20,7 @@ Layouts:
   auxonly   motors and aux limit switches only (primary switches not wired)
   nclimits  motors and primary limit switches, wired normally closed
   ncctl     motors, primary limit switches and all functions, E-STOP and wall button wired normally closed
+  auxdrives two drives per half (aux relays), primary and aux limit switches (limit logic "and"), nothing else
   lite      the first-throw installation (two relays, four inputs): motors, primary limit switches and the
             unsafe inputs 1 and 2, nothing else (no E-STOP, siren, power relay, mount parked, wall buttons, aux)
 """
@@ -27,7 +29,7 @@ ROOF_MODES = ("single", "dual_sync", "dual_stagger")
 # relay: one relay per direction (relay drive); pair: impulse drive with a relay per direction;
 # toggle: impulse drive with one relay per half that toggles
 CONTROLS = ("relay", "pair", "toggle")
-LAYOUTS = ("full", "sparse", "nolimits", "auxonly", "nclimits", "ncctl", "lite")
+LAYOUTS = ("full", "sparse", "nolimits", "auxonly", "nclimits", "ncctl", "lite", "auxdrives")
 
 # inputs / relays of the functions
 ESTOP_INPUT = 4
@@ -38,15 +40,19 @@ WALL_CLOSE_INPUT = 11
 UNSAFE_INPUT = {1: 5, 2: 8, 3: 9, 4: 10}
 SIREN_RELAY = 6
 AUX_RELAY = {1: 7, 2: 8}
+# the second drive of a half: (open, close)
+AUX_DRIVE_RELAYS = {1: (9, 10), 2: (11, 12)}
 
-PRIMARY_LIMITS = {"full", "sparse", "nclimits", "ncctl", "lite"}
-AUX_LIMITS = {"full", "auxonly"}
+PRIMARY_LIMITS = {"full", "sparse", "nclimits", "ncctl", "lite", "auxdrives"}
+AUX_LIMITS = {"full", "auxonly", "auxdrives"}
 FUNCTIONS = {"full", "nolimits", "ncctl"}  # E-STOP, rain, mount, wall buttons, siren, aux, power relays
 LITE_UNSAFE = (1, 2)  # the unsafe inputs the layout "lite" wires
 
 # every key of roro-config.yaml that is a relay or an input
 RELAY_KEYS = (
-    ["relay_open_h1", "relay_close_h1", "relay_open_h2", "relay_close_h2", "relay_power_h1", "relay_power_h2", "relay_siren"]
+    ["relay_open_h1", "relay_close_h1", "relay_open_h2", "relay_close_h2",
+     "relay_open_aux_h1", "relay_close_aux_h1", "relay_open_aux_h2", "relay_close_aux_h2",
+     "relay_power_h1", "relay_power_h2", "relay_siren"]
     + [f"relay_aux_{n}" for n in range(1, 9)]
 )
 INPUT_KEYS = (
@@ -76,6 +82,11 @@ def config_keys(roof_mode: str, control: str, layout: str) -> dict:
     if dual:
         keys["relay_open_h2"] = 2
         keys["relay_close_h2"] = 2 if toggle else 3
+
+    if layout == "auxdrives":
+        keys["relay_open_aux_h1"], keys["relay_close_aux_h1"] = AUX_DRIVE_RELAYS[1]
+        if dual:
+            keys["relay_open_aux_h2"], keys["relay_close_aux_h2"] = AUX_DRIVE_RELAYS[2]
 
     if layout in PRIMARY_LIMITS:
         keys["input_limit_open_h1"], keys["input_limit_close_h1"] = 0, 1

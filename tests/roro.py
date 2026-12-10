@@ -19,7 +19,7 @@ def _domain(cls_name: str, suffix: str) -> str:
 
 
 # relay pairs of one roof half that must never be on at the same time (H-bridge short circuit)
-INTERLOCKED_RELAYS = ((0, 1), (2, 3))
+INTERLOCKED_RELAYS = ((0, 1), (2, 3), (9, 10), (11, 12))  # open / close of one drive
 
 
 class Roro:

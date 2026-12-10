@@ -71,6 +71,13 @@ class Profile:
     def power_relay(self, half: int = 1) -> int:
         return 4 if half == 1 else 5
 
+    def aux_open_relay(self, half: int = 1) -> int:
+        """The open relay of the second drive of a half (layout "auxdrives")."""
+        return wiring.AUX_DRIVE_RELAYS[half][0]
+
+    def aux_close_relay(self, half: int = 1) -> int:
+        return wiring.AUX_DRIVE_RELAYS[half][1]
+
 
 def replace(profile: Profile, **changes) -> Profile:
     """The same installation with other settings (a profile only exists for a listed build)."""
@@ -99,6 +106,8 @@ BUILDS = sorted(
         + [("single", "relay", "primary", "ncctl")]
         # the first-throw installation: motors, primary limit switches, unsafe inputs 1 and 2
         + [("single", "relay", "primary", "lite")]
+        # two drives per half (aux relays) with the limit switches of both drives
+        + [(roof, "relay", "and", "auxdrives") for roof in _LOGIC_ROOFS]
     )
 )
 DEFAULT_BUILD = ("single", "relay", "primary", "full")

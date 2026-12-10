@@ -13,11 +13,23 @@ substitutions:
   # a toggle drive has open and close on one relay
   toggle_h1: ${ relay_open_h1 != 'none' and relay_open_h1 == relay_close_h1 }
   toggle_h2: ${ relay_open_h2 != 'none' and relay_open_h2 == relay_close_h2 }
+  toggle_aux_h1: ${ relay_open_aux_h1 != 'none' and relay_open_aux_h1 == relay_close_aux_h1 }
+  toggle_aux_h2: ${ relay_open_aux_h2 != 'none' and relay_open_aux_h2 == relay_close_aux_h2 }
+  # a second drive per half (aux relays) and whether any limit switch is wired
+  aux_drives: >-
+    ${ [relay_open_aux_h1, relay_close_aux_h1, relay_open_aux_h2, relay_close_aux_h2]
+       | reject('equalto', 'none') | list | length > 0 }
+  limits_wired: >-
+    ${ [input_limit_open_h1, input_limit_close_h1, input_limit_open_aux_h1, input_limit_close_aux_h1,
+        input_limit_open_h2, input_limit_close_h2, input_limit_open_aux_h2, input_limit_close_aux_h2]
+       | reject('equalto', 'none') | list | length > 0 }
 
   # every relay / input that is wired (a shared relay counts once)
   relays_used: >-
     ${ [relay_open_h1, 'none' if toggle_h1 else relay_close_h1,
         relay_open_h2, 'none' if toggle_h2 else relay_close_h2,
+        relay_open_aux_h1, 'none' if toggle_aux_h1 else relay_close_aux_h1,
+        relay_open_aux_h2, 'none' if toggle_aux_h2 else relay_close_aux_h2,
         relay_power_h1, 'none' if relay_power_h2 == relay_power_h1 else relay_power_h2,
         relay_siren,
         relay_aux_1, relay_aux_2, relay_aux_3, relay_aux_4, relay_aux_5, relay_aux_6, relay_aux_7, relay_aux_8]
@@ -31,7 +43,7 @@ substitutions:
 
   # everything that belongs to the second roof half
   half_2_wired: >-
-    ${ [relay_open_h2, relay_close_h2, relay_power_h2,
+    ${ [relay_open_h2, relay_close_h2, relay_open_aux_h2, relay_close_aux_h2, relay_power_h2,
         input_limit_open_h2, input_limit_close_h2, input_limit_open_aux_h2, input_limit_close_aux_h2]
        | reject('equalto', 'none') | list | length > 0 }
 
@@ -40,7 +52,10 @@ substitutions:
 packages:
   # --- wiring: numbers, duplicates, halves ---
   check_nc_inputs: !include checks/${'ok' if nc_inputs | select('in', inputs_used) | list | length == nc_inputs | length else 'CONFIG_ERROR_nc_inputs_lists_an_input_that_is_not_wired'}.yaml
-  check_toggle: !include checks/${'ok' if drive == 'impulse' or not (toggle_h1 or toggle_h2) else 'CONFIG_ERROR_open_and_close_on_the_same_relay_needs_drive_impulse'}.yaml
+  check_toggle: !include checks/${'ok' if drive == 'impulse' or not (toggle_h1 or toggle_h2 or toggle_aux_h1 or toggle_aux_h2) else 'CONFIG_ERROR_open_and_close_on_the_same_relay_needs_drive_impulse'}.yaml
+  # the second drive of a half ends with the half: "and" waits for the limit switches of both drives
+  check_aux_logic: !include checks/${'ok' if not aux_drives or not limits_wired or (limit_logic_open == 'and' and limit_logic_close == 'and') else 'CONFIG_ERROR_aux_relays_need_limit_logic_and'}.yaml
+  check_aux_pairs: !include checks/${'ok' if (relay_open_aux_h1 == 'none') == (relay_close_aux_h1 == 'none') and (relay_open_aux_h2 == 'none') == (relay_close_aux_h2 == 'none') else 'CONFIG_ERROR_relay_open_aux_and_relay_close_aux_must_both_be_set_or_both_none'}.yaml
   check_inputs_unique: !include checks/${'ok' if inputs_used | length == inputs_used | unique | list | length else 'CONFIG_ERROR_an_input_is_used_for_two_functions'}.yaml
   check_relays_unique: !include checks/${'ok' if relays_used | length == relays_used | unique | list | length else 'CONFIG_ERROR_a_relay_is_used_for_two_functions'}.yaml
   check_input_numbers: !include checks/${'ok' if inputs_used | select('in', range(1, hw_inputs + 1) | list) | list | length == inputs_used | length else 'CONFIG_ERROR_an_input_number_does_not_exist_on_this_board'}.yaml

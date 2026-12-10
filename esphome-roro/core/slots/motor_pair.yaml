@@ -1,0 +1,21 @@
+# =========================================================
+# SLOT: one direction of one roof half as the logic switches it (internal, no entity)
+# Included with: id, primary, aux (the motor switches of the first and the second drive of the half)
+#
+# A half has one drive, or two (relay_*_aux_h*: e.g. one linear actuator per side). The sequences, Stop and the
+# E-STOP switch this pair; it switches the drives together. Each drive keeps its own manual switch
+# (motor.yaml) with its own interlock, so a single drive can be moved for adjustment. A second drive that is
+# not wired is a stand-in (motor_off.yaml): switching it does nothing.
+# =========================================================
+switch:
+  - platform: template
+    id: ${id}
+    internal: true
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - switch.turn_on: ${primary}
+      - switch.turn_on: ${aux}
+    turn_off_action:
+      - switch.turn_off: ${primary}
+      - switch.turn_off: ${aux}

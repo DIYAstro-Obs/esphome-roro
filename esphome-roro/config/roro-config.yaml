@@ -34,6 +34,10 @@ relay_open_h1: 1
 relay_close_h1: 2
 relay_open_h2: none           # half 2 only with roof_mode dual_sync / dual_stagger
 relay_close_h2: none
+relay_open_aux_h1: none       # second drive of half 1 (e.g. one linear actuator per side): switched together with
+relay_close_aux_h1: none      # open / close of the half, own manual switch "Motor Open Aux" for adjusting it;
+relay_open_aux_h2: none       # use with its aux limit switches and limit_logic: and
+relay_close_aux_h2: none
 relay_power_h1: none          # power relay of the drive (switched on before, off after the movement)
 relay_power_h2: none          # may be the same relay as relay_power_h1
 relay_siren: none             # warning siren / horn

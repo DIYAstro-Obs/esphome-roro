@@ -1,0 +1,71 @@
+# =========================================================
+# EXAMPLE: KinCony KC868-A16, roof in two halves, two linear drives per half (one per side)
+#
+# Copy this file over esphome-roro/config/roro-config.yaml and adjust it to your wiring.
+#
+# Each drive runs on two Kfz changeover relays (H-bridge). The A16 outputs switch the relay coils; the NC contact
+# of each limit switch sits in the coil circuit of the relay that drives towards it (end stop in hardware), its
+# NO contact reports to an input. Both drives of a half are switched together; "Motor Open Aux" & co. move one
+# drive alone for adjusting. Limit logic "and": a half is open / closed when both of its drives are.
+#
+# Outputs  Y01 / Y02  half 1, drive 1 open / close     Y03 / Y04  half 1, drive 2 (aux) open / close
+#          Y05 / Y06  half 2, drive 1 open / close     Y07 / Y08  half 2, drive 2 (aux) open / close
+#          Y09  main contactor of the motor supply (both halves; on only while the roof moves)
+#          Y10, Y11  auxiliary switches (flat light, dew heater)
+# Inputs   X01 / X02  half 1, drive 1 limit switches open / close   X03 / X04  half 1, drive 2 (aux)
+#          X05 / X06  half 2, drive 1                                X07 / X08  half 2, drive 2 (aux)
+#          X09  E-STOP loop (wired normally closed)   X10  mount parked   X11  rain sensor
+# Power Relay Delay (Home Assistant) is the time the motor power supply needs after the contactor closes.
+# =========================================================
+name: ha-roro-controller
+log_level: INFO
+hardware: kincony_kc868_a16
+network: ethernet
+ina219: false
+debounce_limit_ms: 50ms
+
+roof_mode: dual_sync
+drive: relay
+limit_logic_open: and
+limit_logic_close: and
+
+relay_open_h1: 1
+relay_close_h1: 2
+relay_open_h2: 5
+relay_close_h2: 6
+relay_open_aux_h1: 3
+relay_close_aux_h1: 4
+relay_open_aux_h2: 7
+relay_close_aux_h2: 8
+relay_power_h1: 9
+relay_power_h2: 9
+relay_siren: none
+
+relay_aux_1: 10
+relay_aux_2: 11
+relay_aux_3: none
+relay_aux_4: none
+relay_aux_5: none
+relay_aux_6: none
+relay_aux_7: none
+relay_aux_8: none
+
+input_limit_open_h1: 1
+input_limit_close_h1: 2
+input_limit_open_aux_h1: 3
+input_limit_close_aux_h1: 4
+input_limit_open_h2: 5
+input_limit_close_h2: 6
+input_limit_open_aux_h2: 7
+input_limit_close_aux_h2: 8
+
+input_estop: 9
+input_wall_open: none
+input_wall_close: none
+input_mount_parked: 10
+input_unsafe_1: 11
+input_unsafe_2: none
+input_unsafe_3: none
+input_unsafe_4: none
+
+nc_inputs: [9]

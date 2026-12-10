@@ -51,13 +51,15 @@ The simulation uses port 6053, run only one pytest process at a time. The first 
 | `test_functions.py` | Warning delay and siren, aux switches, unsafe inputs (arming, cooldown, channels, all actions), mount parked, wall buttons |
 | `test_limits.py` | Limit logic (primary/aux/or/and), dead primary switch, NC limit switches, no limit switches, a jammed half |
 | `test_impulse_modes.py` | Impulse drives (pulse length, power relay order, toggle vs. pair, jam, reversing, stop) |
+| `test_aux_drives.py` | Two drives per half (aux relays): both run together, Stop stops both, each has its own manual switch and interlock |
 | `test_regressions.py` | Regression tests for the bugs found in the review (status after aborts and reboots, NC inputs) |
 | `test_config_checks.py` | Wrong configurations fail with a message that names the problem; right ones produce exactly the wired entities (`esphome config` only, nothing is compiled) |
 | `ci/` | Dummy secrets for the firmware compile (CI and local; the network variant is `esphome -s network wifi ...`) |
 | `run_checks.py` | Local runner (started by `scripts/check.ps1`): firmware compile + tests in WSL |
 
 Simulated wiring (channels; roro-config.yaml of a build gets channel + 1, as printed on a board)
-(relays 0/1 = H1 open/close, 2/3 = H2, 4/5 = power relays, 6 = siren, 7/8 = aux switches;
+(relays 0/1 = H1 open/close, 2/3 = H2, 4/5 = power relays, 6 = siren, 7/8 = aux switches, 9/10 and 11/12 = second
+drive of H1 / H2;
 inputs 0/1 = H1 limits open/close, 2/3 = H2, 4 = E-STOP, 5 = rain, 6 = mount parked, 7 = wall button open,
 8/9/10 = unsafe 2/3/4, 11 = wall button close, 12..15 = aux limit switches) is documented in `wiring.py`.
 The roof model has three drive types, fixed by the control of the build: `relay` (moves while the relay is

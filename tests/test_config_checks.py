@@ -82,6 +82,23 @@ INVALID = [
     # the KC868-A16: outputs Y01..Y16 and inputs X01..X16 = 1..16
     ({"hardware": "kincony_kc868_a16", "relay_siren": 17}, "CONFIG_ERROR_a_relay_number_does_not_exist_on_this_board"),
     ({"hardware": "kincony_kc868_a16", "input_estop": 17}, "CONFIG_ERROR_an_input_number_does_not_exist_on_this_board"),
+    # a second drive per half (aux relays)
+    ({"relay_open_aux_h1": 3}, "CONFIG_ERROR_relay_open_aux_and_relay_close_aux_must_both_be_set_or_both_none"),
+    ({"relay_close_aux_h1": 4, "limit_logic_open": "and", "limit_logic_close": "and"}, "CONFIG_ERROR_relay_open_aux_and_relay_close_aux_must_both_be_set_or_both_none"),
+    ({"relay_open_aux_h1": 3, "relay_close_aux_h1": 4}, "CONFIG_ERROR_aux_relays_need_limit_logic_and"),
+    (
+        {"relay_open_aux_h1": 3, "relay_close_aux_h1": 4, "limit_logic_open": "and"},
+        "CONFIG_ERROR_aux_relays_need_limit_logic_and",
+    ),
+    (
+        {"relay_open_aux_h1": 3, "relay_close_aux_h1": 3, "limit_logic_open": "and", "limit_logic_close": "and"},
+        "CONFIG_ERROR_open_and_close_on_the_same_relay_needs_drive_impulse",
+    ),
+    ({"relay_open_aux_h1": 1, "relay_close_aux_h1": 4, "limit_logic_open": "and", "limit_logic_close": "and"}, "CONFIG_ERROR_a_relay_is_used_for_two_functions"),
+    (
+        {"relay_open_aux_h2": 3, "relay_close_aux_h2": 4, "limit_logic_open": "and", "limit_logic_close": "and"},
+        "CONFIG_ERROR_a_single_roof_must_not_wire_half_2_set_all_h2_keys_to_none",
+    ),
 ]
 
 
@@ -105,6 +122,15 @@ VALID = [
     pytest.param({**DUAL, "relay_power_h1": 5, "relay_power_h2": 5}, id="one power relay for both halves"),
     pytest.param({"relay_aux_8": 8, "input_estop": 8}, id="the highest numbers of the board"),
     pytest.param({"hardware": "kincony_kc868_a16", "relay_siren": 16, "input_estop": 16}, id="KC868-A16, the highest numbers"),
+    pytest.param(
+        {"relay_open_aux_h1": 3, "relay_close_aux_h1": 4, "input_limit_open_aux_h1": 3, "input_limit_close_aux_h1": 4, "limit_logic_open": "and", "limit_logic_close": "and"},
+        id="two drives per half",
+    ),
+    pytest.param(
+        {"limit_logic_open": "primary", "relay_open_aux_h1": 3, "relay_close_aux_h1": 4,
+          "input_limit_open_h1": "none", "input_limit_close_h1": "none"},
+        id="two drives per half without limit switches (the travel time ends the movement)",
+    ),
     pytest.param(
         {"input_estop": 5, "input_unsafe_1": 6, "input_mount_parked": 7, "nc_inputs": [5, 7]}, id="NC inputs that are wired"
     ),
@@ -148,6 +174,8 @@ def test_a_function_that_is_not_wired_has_no_entity(tmp_path):
     for name in (
         "Motor Open (Half 1)",
         "Limit Open Aux",
+        "Motor Open Aux",
+        "Motor Close Aux",
         "Motor Open (Half 2)",
         "Unsafe Input 1",
         "Unsafe 1 Arm Delay",
@@ -190,6 +218,22 @@ def test_a_wired_function_has_its_entities(tmp_path):
         assert not has_entity(output, name), name
     assert has_entity(output, "Motor Open (Half 1)")  # two halves: the suffix tells them apart
     assert not has_entity(output, "Motor Open")
+
+
+def test_a_second_drive_per_half_has_its_own_manual_switches(tmp_path):
+    code, output = run_config(
+        tmp_path,
+        {**DUAL, "relay_open_aux_h1": 5, "relay_close_aux_h1": 6, "relay_open_aux_h2": 7, "relay_close_aux_h2": 8, "limit_logic_open": "and", "limit_logic_close": "and"},
+    )
+    assert code == 0, output[:1500]
+    for name in (
+        "Motor Open (Half 1)",
+        "Motor Open Aux (Half 1)",
+        "Motor Close Aux (Half 1)",
+        "Motor Open Aux (Half 2)",
+        "Motor Close Aux (Half 2)",
+    ):
+        assert has_entity(output, name), name
 
 
 def test_the_esp32_relay_board_example_has_the_entities_of_the_first_throw(tmp_path):

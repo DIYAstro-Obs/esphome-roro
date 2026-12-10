@@ -24,6 +24,10 @@ relay_open_h1: 1
 relay_close_h1: 2
 relay_open_h2: none
 relay_close_h2: none
+relay_open_aux_h1: none
+relay_close_aux_h1: none
+relay_open_aux_h2: none
+relay_close_aux_h2: none
 relay_power_h1: none
 relay_power_h2: none
 relay_siren: none
