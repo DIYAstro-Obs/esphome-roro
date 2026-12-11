@@ -117,5 +117,5 @@ def config_keys(roof_mode: str, control: str, layout: str) -> dict:
 
 
 def has_power(layout: str) -> bool:
-    """The layout wires the power relays (a simulated impulse drive then only accepts pulses while one is on)."""
+    """The layout wires the power relays (a simulated drive then only runs or takes pulses while its one is on)."""
     return layout in FUNCTIONS

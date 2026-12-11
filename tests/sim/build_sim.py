@@ -113,7 +113,8 @@ def _sim_inputs(driven: set, nc: list) -> str:
 #   impulse_toggle  one relay per half: a pulse stops a running roof, otherwise it starts in the
 #                   direction opposite to the last one (at a limit: away from it).
 # Relays: H1 open/close = 0/1, H2 = 2/3, power relays 4 (H1) and 5 (H2). Toggle drives use
-# relay 0 (H1) and 2 (H2) for both functions.
+# relay 0 (H1) and 2 (H2) for both functions. When the layout wires the power relays (sim_needs_power), a
+# drive only runs (relay) or takes a pulse (impulse) while the power relay of its half is on (a main contactor).
 MODEL = """\
 interval:
   - interval: 100ms
@@ -139,7 +140,8 @@ interval:
 
           auto step = [&](float &pos, int &dir, int &last_dir, int open_r, int close_r, int power_r, bool stuck) {
             if (drive == "relay") {
-              dir = (r[open_r] && !r[close_r]) ? 1 : ((r[close_r] && !r[open_r]) ? -1 : 0);
+              dir = (needs_power && !r[power_r]) ? 0
+                  : (r[open_r] && !r[close_r]) ? 1 : ((r[close_r] && !r[open_r]) ? -1 : 0);
             } else if (!needs_power || r[power_r]) {
               if (drive == "impulse_toggle") {  // one relay per half (open_r)
                 if (rising(open_r)) {
@@ -308,7 +310,7 @@ def sim_config(roof_mode: str, control: str, limit_logic: str, layout: str) -> s
     sim = {
         "sim_travel_s": f'"{TRAVEL_S}"',
         "sim_drive": SIM_DRIVE[control],
-        "sim_needs_power": '"true"' if control != "relay" and wiring.has_power(layout) else '"false"',
+        "sim_needs_power": '"true"' if wiring.has_power(layout) else '"false"',
         "sim_limits_nc": '"true"' if layout == "nclimits" else '"false"',
         "sim_aux_limits": '"true"' if layout in wiring.AUX_LIMITS else '"false"',
     }

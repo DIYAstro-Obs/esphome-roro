@@ -1,18 +1,20 @@
 # =========================================================
 # SLOT: roof motor output (one direction of one drive) on a relay
-# Included with: id, other (the opposite direction of the same drive), name, icon, relay
+# Included with: id, other (the opposite direction of the same drive), name, icon, relay, half (1 or 2)
 #
-# The switch is visible in Home Assistant as the manual emergency override (and for adjusting one drive of a
-# half that has two). The logic switches the pair of the half (motor_pair.yaml). The two directions of one
-# drive are interlocked: the opposite direction is switched off first and the relay gets 300 ms to drop out
-# (H-bridge). optimistic keeps the reported state correct; ALWAYS_OFF prevents a restored ON state from
-# starting a motor at boot.
+# Two switches:
+# - ${id} (internal) is the relay as the logic switches it, through the pair of the half (motor_pair.yaml). The
+#   two directions of one drive are interlocked: the opposite direction is switched off first and the relay gets
+#   300 ms to drop out (H-bridge). ALWAYS_OFF prevents a restored ON state from starting a motor at boot.
+# - ${id}_manual is the manual emergency override in Home Assistant (and for adjusting one drive of a half that
+#   has two). Its state is the relay. Like a sequence it switches the power relay of the half on first and waits
+#   "Power Relay Delay" (a main contactor as power relay would otherwise leave the motor without current); after
+#   the last motor relay of the half is off the power relay follows after that delay (manual_power_off).
 # =========================================================
 switch:
   - platform: template
     id: ${id}
-    name: "${name}"
-    icon: "${icon}"
+    internal: true
     optimistic: true
     restore_mode: ALWAYS_OFF
     turn_on_action:
@@ -25,3 +27,27 @@ switch:
       - switch.turn_on: phys_relay_${(relay | int) - 1}
     turn_off_action:
       - switch.turn_off: phys_relay_${(relay | int) - 1}
+
+  - platform: template
+    id: ${id}_manual
+    name: "${name}"
+    icon: "${icon}"
+    lambda: 'return id(${id}).state;'
+    restore_mode: DISABLED  # the state is the relay (off after boot)
+    turn_on_action:
+      - script.stop: manual_power_off
+      - if:
+          condition:
+            lambda: 'return roro_has_power_h${half} && !id(logical_power_h${half}).state;'
+          then:
+            - switch.turn_on: logical_power_h${half}
+            - delay: !lambda 'return roro_ms(id(cfg_power_relay_delay).state);'
+      # Stop, the E-STOP or the idle check switched the power relay off during the delay: no start
+      - if:
+          condition:
+            lambda: 'return !roro_has_power_h${half} || id(logical_power_h${half}).state;'
+          then:
+            - switch.turn_on: ${id}
+    turn_off_action:
+      - switch.turn_off: ${id}
+      - script.execute: manual_power_off

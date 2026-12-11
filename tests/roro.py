@@ -277,6 +277,10 @@ class Roro:
         self.client.switch_command(self._key("switch", name), on)
         await self.wait_for("switch", name, lambda v: v is on, 3.0, f"switch {name}={on}")
 
+    def switch_command(self, name, on: bool):
+        """Send a switch command without waiting for the new state (a manual motor switch waits for its power relay)."""
+        self.client.switch_command(self._key("switch", name), on)
+
     async def press(self, name):
         self.client.button_command(self._key("button", name))
         await asyncio.sleep(0.2)

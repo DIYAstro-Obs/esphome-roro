@@ -181,7 +181,7 @@ The device reports the roof through the cover `Observatory Roof` and two text se
 
 ### Manual override
 
-The switches `Motor Open` and `Motor Close` (for a dual roof `Motor Open (Half 1)`, `Motor Close (Half 1)` and `... (Half 2)`) are visible in Home Assistant as a manual emergency override, for example when the cover entity hangs. They drive the motor relays directly: **they bypass limit switches, travel time, unsafe checks and the E-STOP lock, and the motor runs until you switch it off.** The two directions of one drive are interlocked: switching one on first switches the opposite off and waits 300 ms for the relay to drop out. The switches are always off after a reboot.
+The switches `Motor Open` and `Motor Close` (for a dual roof `Motor Open (Half 1)`, `Motor Close (Half 1)` and `... (Half 2)`) are visible in Home Assistant as a manual emergency override, for example when the cover entity hangs. They drive the motor relays directly: **they bypass limit switches, travel time, unsafe checks and the E-STOP lock, and the motor runs until you switch it off.** The two directions of one drive are interlocked: switching one on first switches the opposite off and waits 300 ms for the relay to drop out. With a power relay (`relay_power_h1 / h2`, e.g. a main contactor) the switch first switches the power relay of its half on and the motor relay follows after `Power Relay Delay`, like a sequence; Stop or the E-STOP during that delay cancel the start. The power relay goes off the same delay after the last motor switch of the half (a power relay that both halves share: of both halves). A switch shows on once its motor relay is on. The switches are always off after a reboot.
 
 A half with a second drive (aux relays, see "Wiring") has the switches `Motor Open Aux` and `Motor Close Aux` as well. Each switch moves only its own drive, for example to adjust one side of a half; the sequences, Stop and the E-STOP always switch both drives of a half together. Wire the limit switches of each drive into its own relay coils (end stop in hardware), because a manual switch does not look at them.
 
@@ -323,7 +323,7 @@ Defaults apply to a freshly flashed device; every value you change is stored and
 | `cfg_impulse_duration_h1` | 100–2000 ms | 500 ms | Length of relay pulse for impulse mode H1. |
 | `cfg_impulse_duration_h2` | 100–2000 ms | 500 ms | Length of relay pulse for impulse mode H2. |
 | `cfg_limit_release_time` | 0–30 s | 3 s | A limit switch of the start position has to release within this time after its drive started (see "Limit Switch Monitoring"); 0 = no check. Only with a limit switch wired. |
-| `cfg_power_relay_delay` | 0–10 s | 1 s | Delay after power relay ON (before motor start) and after motor OFF (before power relay OFF). Only used for a half that has a power relay wired (`relay_power_h1 / h2`); without one the motor starts at once. |
+| `cfg_power_relay_delay` | 0–10 s | 1 s | Delay after power relay ON (before motor start) and after motor OFF (before power relay OFF), also for the manual `Motor ...` switches. Only used for a half that has a power relay wired (`relay_power_h1 / h2`); without one the motor starts at once. |
 
 Timeout for a movement = `max(travel_time_h1, stagger_delay + travel_time_h2)`.
 

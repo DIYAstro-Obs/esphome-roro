@@ -1,7 +1,9 @@
 # =========================================================
 # SLOT: power relay of the drive of one roof half
 # Included with: id, half (label for the log), relay
-# Switched on before the movement and off after it (the delay is "Power Relay Delay").
+# Switched on before the movement and off after it (the delay is "Power Relay Delay"), by the sequences and by
+# the manual motor switches (motor.yaml). optimistic: the state is what was switched last, the manual switches
+# read it.
 # =========================================================
 switch:
   - platform: template
@@ -9,6 +11,7 @@ switch:
     name: "Power Relay (${half})"
     icon: "mdi:power-plug"
     internal: true
+    optimistic: true
     turn_on_action:
       - switch.turn_on: phys_relay_${(relay | int) - 1}
       - lambda: 'ESP_LOGI("roof", "Power Relay (${half}) turned ON");'

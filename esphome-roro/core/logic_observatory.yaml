@@ -155,6 +155,7 @@ script:
       - script.stop: sequence_warning_siren
       - script.stop: release_check_h1
       - script.stop: release_check_h2
+      - script.stop: manual_power_off
       - script.execute: drive_abort_open
       - script.execute: drive_abort_close
       - switch.turn_off: logical_motor_open
@@ -174,6 +175,25 @@ script:
           current_operation: IDLE
       # Impulse drives keep running after their pulse: stop them with a pulse (relay drives: nothing to do)
       - script.execute: drive_stop
+
+  # -------------------------------------------------------
+  # MANUAL POWER OFF: a manual motor switch was switched off (slots/motor.yaml)
+  # After "Power Relay Delay" (the motor comes to rest) the power relay of a half goes off when no motor relay of
+  # the half is on any more; a power relay that both halves share waits for both. A sequence switches the power
+  # relays itself. A manual switch that is switched on stops this script (the delay starts again at its end).
+  # -------------------------------------------------------
+  - id: manual_power_off
+    mode: restart
+    then:
+      - delay: !lambda 'return roro_has_power ? roro_ms(id(cfg_power_relay_delay).state) : 0;'
+      - lambda: |-
+          if (id(sequence_move).is_running() || id(roof_moving)) return;
+          const bool h1 = id(motor_relay_open).state || id(motor_relay_close).state ||
+                          id(motor_relay_open_aux).state || id(motor_relay_close_aux).state;
+          const bool h2 = id(motor_relay_open_2).state || id(motor_relay_close_2).state ||
+                          id(motor_relay_open_aux_2).state || id(motor_relay_close_aux_2).state;
+          if (id(logical_power_h1).state && (roro_power_shared ? !(h1 || h2) : !h1)) id(logical_power_h1).turn_off();
+          if (id(logical_power_h2).state && (roro_power_shared ? !(h1 || h2) : !h2)) id(logical_power_h2).turn_off();
 
   # -------------------------------------------------------
   # REQUEST MOVE: the way every caller (cover, wall buttons, auto-close watchdog) starts a sequence

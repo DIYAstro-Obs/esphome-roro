@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from profiles import ALL_PROFILES, NCCTL, SINGLE, SPARSE, Profile, apply_profile, replace
+from profiles import ALL_PROFILES, DUAL_SYNC, NCCTL, SINGLE, SPARSE, Profile, apply_profile, replace
 
 pytestmark = pytest.mark.slow
 
@@ -206,6 +206,61 @@ async def test_manual_motor_switches_are_interlocked(roro):
 
     await roro.switch("Motor Close", False)
     await roro.wait_for("switch", "Hardware Relay 1", lambda v: v is False, 3, "close relay off")
+    await roro.wait_for("switch", "Hardware Relay 4", lambda v: v is False, 3, "power relay off")
+    assert roro.all_relays_off()
+
+
+async def test_a_manual_motor_switch_switches_the_power_relay(roro):
+    """A power relay (e.g. a main contactor) feeds the motors, the roof model only moves with it: the manual switch
+    switches it on first and waits the power delay, and switches it off the delay after the motor."""
+    await apply_profile(roro, SINGLE)  # power relay 4 is wired
+    await roro.number("Power Relay Delay", 1)
+
+    t0 = time.monotonic()
+    await roro.switch("Motor Open", True)
+    await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 4, "open relay on")
+    power = roro.first_on("Hardware Relay 4", after=t0)
+    motor = roro.first_on("Hardware Relay 0", after=t0)
+    assert power is not None
+    assert motor - power == pytest.approx(1.0, abs=0.5)  # motor starts after the power-on delay
+    await roro.settle(1.0)
+    assert roro.position(1) > 0.1  # the roof moves
+
+    await roro.switch("Motor Open", False)
+    await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is False, 3, "open relay off")
+    assert roro.relay(4)  # the power relay follows after the delay
+    await roro.wait_for("switch", "Hardware Relay 4", lambda v: v is False, 3, "power relay off")
+    assert roro.all_relays_off()
+
+
+async def test_stop_during_the_power_delay_cancels_a_manual_start(roro):
+    await apply_profile(roro, SINGLE)
+    await roro.number("Power Relay Delay", 2)
+
+    roro.switch_command("Motor Open", True)
+    await roro.wait_for("switch", "Hardware Relay 4", lambda v: v is True, 3, "power relay on")
+    roro.cover_stop()
+    await roro.settle(3.0)  # longer than the power delay
+
+    assert roro.first_on("Hardware Relay 0") is None
+    assert roro.all_relays_off()
+    assert roro.value("switch", "Motor Open") is False
+
+
+async def test_the_power_relay_of_each_half_follows_its_own_manual_switches(roro):
+    await apply_profile(roro, DUAL_SYNC)  # power relays 4 (half 1) and 5 (half 2), no power delay
+
+    await roro.switch("Motor Open (Half 1)", True)
+    await roro.switch("Motor Open (Half 2)", True)
+    await roro.wait_for("switch", "Hardware Relay 2", lambda v: v is True, 3, "half 2 open relay on")
+    assert roro.relay(0) and roro.relay(4) and roro.relay(5)
+
+    await roro.switch("Motor Open (Half 1)", False)
+    await roro.wait_for("switch", "Hardware Relay 4", lambda v: v is False, 3, "half 1 power relay off")
+    assert roro.relay(2) and roro.relay(5)  # half 2 keeps running
+
+    await roro.switch("Motor Open (Half 2)", False)
+    await roro.wait_for("switch", "Hardware Relay 5", lambda v: v is False, 3, "half 2 power relay off")
     assert roro.all_relays_off()
 
 

@@ -47,7 +47,7 @@ The simulation uses port 6053, run only one pytest process at a time. The first 
 | `wiring.py` | The wiring of the simulated installations (layouts): which relay / input carries which function, as keys of roro-config.yaml |
 | `roro.py` | Test client: process start/restart, entity access, waiting, relay interlock check |
 | `profiles.py` | Installation profiles: roof mode, drive, limit logic and wiring select the compiled build (`Profile.build`, listed in `BUILDS`); only the operating values (timings, ...) are applied through the entities |
-| `test_roof_motion.py` | Regular behaviour: open/close, stagger, stop, E-STOP, unsafe, auto-close, wall button |
+| `test_roof_motion.py` | Regular behaviour: open/close, stagger, stop, E-STOP, unsafe, auto-close, wall button, manual switches (interlock, power relay) |
 | `test_functions.py` | Warning delay and siren, aux switches, unsafe inputs (arming, cooldown, channels, all actions), mount parked, wall buttons |
 | `test_limits.py` | Limit logic (primary/aux/or/and), dead primary switch, NC limit switches, no limit switches, a jammed half |
 | `test_impulse_modes.py` | Impulse drives (pulse length, power relay order, toggle vs. pair, jam, reversing, stop) |
@@ -66,7 +66,7 @@ inputs 0/1 = H1 limits open/close, 2/3 = H2, 4 = E-STOP, 5 = rain, 6 = mount par
 The roof model has three drive types, fixed by the control of the build: `relay` (moves while the relay is
 on), `impulse_pair` (a pulse on the open/close relay starts the travel, a pulse for the running direction stops
 it) and `impulse_toggle` (one relay per half: a pulse stops a running roof or starts it in the other direction).
-An impulse drive with power relays accepts pulses only while the power relay is on.
+With power relays a drive only runs (relay) or accepts pulses (impulse) while the power relay of its half is on.
 The inputs the model does not drive are driven by the `Sim Input N` switches (the state of the switch is the
 level of the input; an input wired normally closed rests ON), `Sim Stuck` (or `Sim Stuck H1/H2` for one half)
 jams the roof, and `RORO_SIM_POS=<0..1>` presets the roof position when the program is restarted

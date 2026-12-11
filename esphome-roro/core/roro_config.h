@@ -3,7 +3,8 @@
 // Compile-time configuration of the roof. The RORO_* macros are build flags generated from
 // esphome-roro/config/roro-config.yaml by esphome-roro/core/boot.yaml.
 #if !defined(RORO_ROOF_MODE) || !defined(RORO_LIMIT_LOGIC_OPEN) || !defined(RORO_LIMIT_LOGIC_CLOSE) || \
-    !defined(RORO_HAS_LIMIT_OPEN_H1) || !defined(RORO_HAS_POWER_H1) || !defined(RORO_DRIVE_IMPULSE)
+    !defined(RORO_HAS_LIMIT_OPEN_H1) || !defined(RORO_HAS_POWER_H1) || !defined(RORO_POWER_SHARED) || \
+    !defined(RORO_DRIVE_IMPULSE)
 #error "roro-config: build flags are missing, check esphome-roro/config/roro-config.yaml and core/boot.yaml"
 #endif
 
@@ -47,6 +48,8 @@ constexpr bool roro_has_any_limit = !roro_no_open_limits || !roro_no_close_limit
 constexpr bool roro_has_power_h1 = RORO_HAS_POWER_H1;
 constexpr bool roro_has_power_h2 = RORO_HAS_POWER_H2;
 constexpr bool roro_has_power = roro_has_power_h1 || roro_has_power_h2;
+// Both halves on the same power relay (relay_power_h2 = relay_power_h1, e.g. a main contactor).
+constexpr bool roro_power_shared = RORO_POWER_SHARED;
 
 // Seconds from a number entity to milliseconds for a delay (a value that is not set yet counts as 0).
 inline uint32_t roro_ms(float seconds) {

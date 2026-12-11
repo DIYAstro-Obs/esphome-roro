@@ -24,6 +24,16 @@ Y01–Y16, X01–X16). Die Boards zählen intern ab 0: Ein Slot hängt sich an `
 ist dessen Schalter ein Platzhalter. Die Handschalter in HA sind die einzelnen Antriebe, jeweils mit eigener
 Verriegelung gegen ihre Gegenrichtung.
 
+**Handschalter und Leistungsrelais:** `slots/motor.yaml` legt pro Richtung und Antrieb zwei Schalter an: das interne
+Relais `motor_relay_open` (das schaltet die Logik über das Paar, mit der Verriegelung) und den sichtbaren
+Handschalter `motor_relay_open_manual` (Entity "Motor Open"), dessen Zustand das Relais ist. Der Handschalter
+schaltet wie eine Sequenz zuerst das Leistungsrelais seiner Hälfte (`logical_power_hN`) ein, wartet
+`cfg_power_relay_delay` und schaltet dann das Relais, sofern das Leistungsrelais dann noch an ist (Stop, E-STOP oder
+die Ruhe-Prüfung haben es sonst abgeschaltet). Beim Ausschalten startet er `manual_power_off` (mode restart): nach
+derselben Verzögerung geht das Leistungsrelais einer Hälfte aus, wenn kein Motorrelais der Hälfte mehr an ist und
+keine Sequenz läuft; ein gemeinsames Leistungsrelais (`roro_power_shared`, `relay_power_h2 = relay_power_h1`)
+wartet auf beide Hälften. Einschalten eines Handschalters und `stop_all_motors` stoppen das Skript.
+
 ```mermaid
 flowchart TB
     HA["Home Assistant\ncover_observatory_roof"]
@@ -525,7 +535,7 @@ Aufgerufen von: Cover-Stop-Action, E-STOP Handler, PRE-STEP der Sequenzen (Gegen
 ```mermaid
 flowchart TD
     START(["stop_all_motors"])
-    SCRIPTS["script.stop:\nsequence_move\nsequence_warning_siren\nrelease_check_h1 / h2\nHooks drive_abort_open / drive_abort_close\n(start_motors_*, bei Impuls auch impulse_*)"]
+    SCRIPTS["script.stop:\nsequence_move\nsequence_warning_siren\nrelease_check_h1 / h2\nmanual_power_off\nHooks drive_abort_open / drive_abort_close\n(start_motors_*, bei Impuls auch impulse_*)"]
     RELAYS["switch.turn_off:\nmotor_open, motor_open_2\nmotor_close, motor_close_2\npower_h1, power_h2\nsiren"]
     FLAGS["roof_moving = false"]
     STATUS{"Aktueller Status?"}
