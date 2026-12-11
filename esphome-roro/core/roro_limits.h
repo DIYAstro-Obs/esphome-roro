@@ -39,6 +39,25 @@ inline bool roro_limit_close_h2(bool primary, bool aux) {
   return roro_limit(roro_limit_logic_close, roro_has_limit_close_h2, roro_has_limit_close_aux_h2, primary, aux);
 }
 
+// The limit at which a manual motor switch (slots/motor.yaml) of one drive switches itself off.
+// A half with one drive: the limit of the half (limit logic, as for the sequences). A half with two drives (aux
+// relays): the drive's own switch, the primary one for the first drive and the aux one for the second, or the limit
+// of the half when that switch is not wired. No switch wired for the direction: never (runs until switched off).
+inline bool roro_manual_limit(bool open, int half, bool second, bool primary, bool aux) {
+  const bool h1 = half == 1;
+  if (h1 ? roro_has_aux_drive_h1 : roro_has_aux_drive_h2) {
+    const bool own_wired = second ? (h1 ? (open ? roro_has_limit_open_aux_h1 : roro_has_limit_close_aux_h1)
+                                         : (open ? roro_has_limit_open_aux_h2 : roro_has_limit_close_aux_h2))
+                                  : (h1 ? (open ? roro_has_limit_open_h1 : roro_has_limit_close_h1)
+                                        : (open ? roro_has_limit_open_h2 : roro_has_limit_close_h2));
+    if (own_wired)
+      return second ? aux : primary;
+  }
+  if (h1)
+    return open ? roro_limit_open_h1(primary, aux) : roro_limit_close_h1(primary, aux);
+  return open ? roro_limit_open_h2(primary, aux) : roro_limit_close_h2(primary, aux);
+}
+
 // The entity name of a limit switch, for the alarm texts ("Limit Close Aux", "Limit Open (Half 2)").
 inline std::string roro_limit_name(bool open, bool aux, int half) {
   std::string n = open ? "Limit Open" : "Limit Close";

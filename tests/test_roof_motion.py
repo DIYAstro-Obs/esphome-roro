@@ -197,6 +197,7 @@ async def test_manual_motor_switches_are_interlocked(roro):
 
     await roro.switch("Motor Open", True)
     await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 3, "open relay on")
+    await roro.settle(1.0)  # off the close limit far enough that Motor Close does not reach it at once
 
     await roro.switch("Motor Close", True)
     await roro.wait_for("switch", "Hardware Relay 1", lambda v: v is True, 3, "close relay on")
@@ -261,6 +262,34 @@ async def test_the_power_relay_of_each_half_follows_its_own_manual_switches(roro
 
     await roro.switch("Motor Open (Half 2)", False)
     await roro.wait_for("switch", "Hardware Relay 5", lambda v: v is False, 3, "half 2 power relay off")
+    assert roro.all_relays_off()
+
+
+async def test_a_manual_motor_switch_stops_at_its_limit(roro):
+    """The override switches itself off when its limit switch reports the end while it runs."""
+    await apply_profile(roro, SINGLE)  # the roof starts closed
+
+    await roro.switch("Motor Open", True)
+    await roro.wait_for("switch", "Motor Open", lambda v: v is False, 8, "Motor Open off at the limit")
+    assert roro.position(1) == pytest.approx(1.0, abs=0.05)
+    assert roro.value("binary_sensor", "Limit Open") is True
+    await roro.wait_for("switch", "Hardware Relay 4", lambda v: v is False, 3, "power relay off")
+    assert roro.all_relays_off()
+    assert "ERROR" not in (roro.alarm() or "")
+
+
+async def test_a_manual_motor_switch_runs_on_from_a_limit_that_already_reports_the_end(roro):
+    """Only the change counts: a limit switch that is on when the override starts (e.g. a stuck one) does not
+    stop it, it runs until it is switched off."""
+    await apply_profile(roro, SINGLE)  # closed: Limit Close is on
+
+    await roro.switch("Motor Close", True)
+    await roro.settle(1.5)
+    assert roro.value("switch", "Motor Close") is True
+    assert roro.relay(1)
+
+    await roro.switch("Motor Close", False)
+    await roro.wait_for("switch", "Hardware Relay 4", lambda v: v is False, 3, "power relay off")
     assert roro.all_relays_off()
 
 

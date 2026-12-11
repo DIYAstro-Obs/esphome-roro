@@ -79,6 +79,24 @@ async def test_each_drive_has_its_own_manual_switch(roro):
     assert roro.all_relays_off()
 
 
+async def test_each_manual_switch_stops_at_the_limit_switch_of_its_own_drive(roro):
+    """The first drive stops at the primary switch, the second at the aux switch (the model moves the half with the
+    first drive; the aux open switch reports the end at 60 % of the travel)."""
+    profile = AUX_SINGLE
+    await apply_profile(roro, profile)
+
+    await roro.switch("Motor Open Aux", True)
+    await roro.switch("Motor Open", True)
+    await roro.wait_for("switch", "Motor Open Aux", lambda v: v is False, 6, "second drive off at the aux switch")
+    assert roro.position(1) < 0.9
+    assert roro.value("switch", "Motor Open") is True  # the first drive runs on to its own switch
+    assert not roro.relay(profile.aux_open_relay())
+
+    await roro.wait_for("switch", "Motor Open", lambda v: v is False, 6, "first drive off at the primary switch")
+    assert roro.position(1) == pytest.approx(1.0, abs=0.05)
+    assert roro.all_relays_off()
+
+
 async def test_the_directions_of_the_second_drive_are_interlocked(roro):
     profile = AUX_SINGLE
     await apply_profile(roro, profile)

@@ -30,6 +30,8 @@ esphome:
       - -DRORO_HAS_POWER_H1=${0 if relay_power_h1 == 'none' else 1}
       - -DRORO_HAS_POWER_H2=${0 if relay_power_h2 == 'none' else 1}
       - -DRORO_POWER_SHARED=${1 if relay_power_h1 != 'none' and relay_power_h1 == relay_power_h2 else 0}
+      - -DRORO_HAS_AUX_DRIVE_H1=${0 if relay_open_aux_h1 == 'none' else 1}
+      - -DRORO_HAS_AUX_DRIVE_H2=${0 if relay_open_aux_h2 == 'none' else 1}
       - -DRORO_DRIVE_IMPULSE=${1 if drive == 'impulse' else 0}
   # Settings (selects, numbers, switches with restore_value) restore themselves. The auxiliary switches
   # with "Start ON" add their own boot action (slots/aux_switch.yaml). A list: other packages add boot

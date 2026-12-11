@@ -33,6 +33,12 @@ die Ruhe-Prüfung haben es sonst abgeschaltet). Beim Ausschalten startet er `man
 derselben Verzögerung geht das Leistungsrelais einer Hälfte aus, wenn kein Motorrelais der Hälfte mehr an ist und
 keine Sequenz läuft; ein gemeinsames Leistungsrelais (`roro_power_shared`, `relay_power_h2 = relay_power_h1`)
 wartet auf beide Hälften. Einschalten eines Handschalters und `stop_all_motors` stoppen das Skript.
+Nach dem Start wartet der Handschalter (zwei `wait_until`), bis sein Endschalter frei ist und dann das Ende meldet,
+und schaltet sich dann selbst aus (Relais aus, `manual_power_off`). Welcher Endschalter zählt, sagt
+`roro_manual_limit` (`roro_limits.h`): bei einem Antrieb pro Hälfte die Endlage der Hälfte nach `limit_logic`, bei zwei
+Antrieben der eigene Schalter (erster Antrieb: primärer, zweiter: Aux), wenn er verdrahtet ist. Nur der Wechsel zählt:
+Ein Endschalter, der beim Start schon das Ende meldet (z. B. klemmend), hält den Handschalter nicht an. Geht das Relais
+vorher aus (Ausschalten, Stop, E-STOP, Sequenz, Gegenrichtung), endet das Warten.
 
 ```mermaid
 flowchart TB

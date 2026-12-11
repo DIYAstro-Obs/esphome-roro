@@ -1,6 +1,7 @@
 # =========================================================
 # SLOT: roof motor output (one direction of one drive) on a relay
-# Included with: id, other (the opposite direction of the same drive), name, icon, relay, half (1 or 2)
+# Included with: id, other (the opposite direction of the same drive), name, icon, relay, half (1 or 2),
+#                dir (open / close), second (1: the second drive of the half, aux relays)
 #
 # Two switches:
 # - ${id} (internal) is the relay as the logic switches it, through the pair of the half (motor_pair.yaml). The
@@ -10,6 +11,10 @@
 #   has two). Its state is the relay. Like a sequence it switches the power relay of the half on first and waits
 #   "Power Relay Delay" (a main contactor as power relay would otherwise leave the motor without current); after
 #   the last motor relay of the half is off the power relay follows after that delay (manual_power_off).
+#   It switches itself off when its limit switch reports the end while it runs (roro_manual_limit: the limit of
+#   the half, or the drive's own switch on a half with two drives). Only that change counts: a switch that
+#   already reports the end when the override starts (e.g. a stuck one) does not stop it, it then runs until
+#   it is switched off, as without limit switches.
 # =========================================================
 switch:
   - platform: template
@@ -48,6 +53,27 @@ switch:
             lambda: 'return !roro_has_power_h${half} || id(logical_power_h${half}).state;'
           then:
             - switch.turn_on: ${id}
+      # stop at the limit: first it has to be free (or become free), then report the end; the relay going off
+      # (switched off, Stop, E-STOP, a sequence) ends the wait
+      - wait_until:
+          condition:
+            lambda: |-
+              return !id(${id}).state || !roro_manual_limit(${'true' if dir == 'open' else 'false'}, ${half}, ${'true' if second | int == 1 else 'false'},
+                                     id(logical_limit_${dir}${'' if half | int == 1 else '_2'}).state,
+                                     id(logical_limit_${dir}_aux${'' if half | int == 1 else '_2'}).state);
+      - wait_until:
+          condition:
+            lambda: |-
+              return !id(${id}).state || roro_manual_limit(${'true' if dir == 'open' else 'false'}, ${half}, ${'true' if second | int == 1 else 'false'},
+                                     id(logical_limit_${dir}${'' if half | int == 1 else '_2'}).state,
+                                     id(logical_limit_${dir}_aux${'' if half | int == 1 else '_2'}).state);
+      - if:
+          condition:
+            lambda: 'return id(${id}).state;'
+          then:
+            - lambda: 'ESP_LOGI("roof", "${name}: limit reached, switched off");'
+            - switch.turn_off: ${id}
+            - script.execute: manual_power_off
     turn_off_action:
       - switch.turn_off: ${id}
       - script.execute: manual_power_off
