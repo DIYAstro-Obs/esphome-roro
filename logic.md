@@ -104,10 +104,10 @@ Jeder Schritt läuft immer durch — "pass-through" wenn Feature nicht konfiguri
 ```mermaid
 flowchart TD
     START(["Trigger: open_action\noder wall_open Button"])
-    PRE["PRE: script.stop close-Sequenz + Impulse\nmotor_close/close_2 OFF\npower_h1/h2 OFF, siren OFF"]
-    ESTOP{"estop_locked?"}
-    ABORT_E(["ABORT\nalarm = E-STOP ACTIVE"])
-    OPEN_Q{"status == OPEN?"}
+    PRE["PRE: script.stop close-Sequenz + Impulse\nmotor_close/close_2 OFF\npower_h1/h2 OFF, siren OFF\nwar ein Zu-Relais an: 300 ms warten"]
+    ESTOP{"estop_locked oder\nEndschalter-Konflikt?"}
+    ABORT_E(["ABORT\nalarm = E-STOP ACTIVE\nbzw. Konflikt-Text (ohne CLEAR davor)"])
+    OPEN_Q{"alarm = CLEAR\nstatus == OPEN?"}
     ABORT_O(["ABORT\nalready open"])
     U1{"cfg_unsafe_action ==\nprevent_open oder\nprevent_and_close?"}
     U2{"any unsafe_input\n1..4 armed?\n(nicht verdrahtet: nie)"}
@@ -176,10 +176,10 @@ Identisch zur Open-Sequenz mit zwei Unterschieden in STEP 1 und STEP 3.
 ```mermaid
 flowchart TD
     START(["Trigger: close_action\noder wall_close Button"])
-    PRE["PRE: script.stop open-Sequenz + Impulse\nmotor_open/open_2 OFF\npower_h1/h2 OFF, siren OFF"]
-    ESTOP{"estop_locked?"}
-    ABORT_E(["ABORT\nalarm = E-STOP ACTIVE"])
-    CLOSED_Q{"status == CLOSED?"}
+    PRE["PRE: script.stop open-Sequenz + Impulse\nmotor_open/open_2 OFF\npower_h1/h2 OFF, siren OFF\nwar ein Auf-Relais an: 300 ms warten"]
+    ESTOP{"estop_locked oder\nEndschalter-Konflikt?"}
+    ABORT_E(["ABORT\nalarm = E-STOP ACTIVE\nbzw. Konflikt-Text (ohne CLEAR davor)"])
+    CLOSED_Q{"alarm = CLEAR\n(automatisch: Auto-Close: Unsafe!)\nstatus == CLOSED?"}
     ABORT_C(["ABORT\nalready closed"])
     MP{"cfg_require_parked\n== ON?"}
     MP2{"mount_parked\n== true?"}
@@ -195,7 +195,7 @@ flowchart TD
     E1{"Keine Limits\nkonfiguriert?"}
     E2{"Endschalter zu\n(roro_limit_close_h1/h2)\n== true?"}
     OK(["status = CLOSED\nposition = 0.0"])
-    ERR(["alarm = ERROR: Limit Not Reached!\nstatus = STOPPED"])
+    ERR(["alarm = ERROR: Limit Not Reached!\nstatus = STOPPED\nAuto-Close: drive_fault = true"])
 
     START --> PRE --> ESTOP
     ESTOP -->|ja| ABORT_E
@@ -413,7 +413,8 @@ Drei Prüfungen ergänzen den Fahrzeit-Timeout (STEP 6/8):
   freigeben. Bleibt einer an: `drive_fault = true`, Hook `drive_not_moving(half)` (Impulsantrieb: kein Stopp-Impuls
   für die Hälfte, die nicht angelaufen ist), `stop_all_motors`, Alarm `ERROR: <Schalter> Not Released!`. Der
   Watchdog startet keine automatische Fahrt, solange `drive_fault` gesetzt ist; `request_move` ohne `auto_close`
-  (Cover, Wandtaster) löscht es. Gestoppt wird das Script von `stop_all_motors`, im PRE-STEP und in STEP 7.
+  (Cover, Wandtaster) löscht es. Gestoppt wird das Script von `stop_all_motors`, im PRE-STEP und in STEP 7. Eine
+  automatische Schließfahrt, die mit `Limit Not Reached` endet, setzt `drive_fault` ebenfalls (STEP 8).
 - **Auf und Zu gleichzeitig (`limits_changed`):** Jeder verdrahtete Endschalter ruft bei jeder Änderung (und mit
   seinem ersten Zustand nach dem Boot) `limits_changed` auf. Sind ein Auf- und ein Zu-Schalter derselben Hälfte an,
   steht die Hälfte in `limit_conflict` (0 = keine). Eine laufende Sequenz stoppt, der PRE-STEP verweigert jede
@@ -465,13 +466,13 @@ stateDiagram-v2
 flowchart TD
     TICK(["Alle 5 Sekunden"])
     A1{"cfg_unsafe_action ==\nauto_close ODER\nprevent_and_close?"}
-    A1B{"drive_fault?\n(Endschalter nicht freigegeben)"}
+    A1B{"drive_fault (Endschalter nicht freigegeben,\nAuto-Close nicht angekommen),\nestop_locked oder limit_conflict?"}
     A2{"roof_moving == true ODER\nstatus = Pre-Check... / Warning...\n/ Opening... / Closing...?"}
     A3{"status?"}
     A4{"cfg_unknown_policy ==\ntreat_as_open?"}
     UCHK{"any unsafe_input_1..4\n== armed?"}
     SKIP(["überspringen"])
-    AUTOCLOSE(["request_move(close, auto_close) ausführen\nDanach alarm = Auto-Close: Unsafe!\n(nur wenn die Sequenz keinen Fehler-Alarm gesetzt hat)"])
+    AUTOCLOSE(["request_move(close, auto_close) ausführen\n(die Sequenz setzt alarm = Auto-Close: Unsafe!,\nein Fehler der Prüfungen ersetzt ihn)"])
 
     TICK --> A1
     A1 -->|nein| SKIP
@@ -596,7 +597,7 @@ flowchart TD
     POS1(["position = OPEN = 1.0\nstatus = OPEN (falls anders)"])
     NOLIM_C{"Keine Close-Limits\nverdrahtet UND\nstatus == CLOSED?"}
     NOLIM_O{"Keine Open-Limits\nverdrahtet UND\nstatus == OPEN?"}
-    DRIFT{"Drift-Erkennung:\nStatus war OPEN/CLOSED\naber kein Limit aktiv\n(Warnung nicht, solange ein Motorrelais an ist\noder in den 3 s danach)"}
+    DRIFT{"Drift-Erkennung:\nStatus war OPEN/CLOSED\naber kein Limit aktiv\n(Warnung nicht, solange ein Motorrelais der Gegenrichtung\nan ist oder in den 3 s danach: last_open_ms / last_close_ms;\nein Endschalter, der direkt nach der Ankunft abfällt, warnt)"}
     WARN1(["alarm = WARNING: Roof drifted from OPEN limit!\nstatus = INTERMEDIATE\nposition = 0.5"])
     WARN2(["alarm = WARNING: Roof drifted from CLOSE limit!\nstatus = INTERMEDIATE\nposition = 0.5"])
     INT(["status = INTERMEDIATE\nposition = 0.5"])
@@ -620,7 +621,8 @@ flowchart TD
 > **Der Status folgt den Endschaltern.** Ist ein Endschalter aktiv (in den Zwei-Hälften-Modi beide Hälften), setzt
 > das Lambda den Status auf "OPEN" bzw. "CLOSED", auch nach einem Neustart (Status vorher leer), nach einem Stopp
 > oder E-STOP am Endschalter, nach einem abgebrochenen Ablauf oder wenn das Dach von Hand bewegt wurde. Die
-> Override-Buttons ("Mark Roof as OPEN/CLOSED") wirken deshalb nur ohne Endschalter. Ohne Endschalter lässt sich der
+> Override-Buttons ("Mark Roof as OPEN/CLOSED") gibt es deshalb nur ohne Endschalter für ihre Richtung
+> (`slots/override_button.yaml`, eingebunden in `roro.yaml`). Ohne Endschalter lässt sich der
 > Zustand nach einem Neustart nicht ermitteln (Status "INTERMEDIATE"), dann entscheidet `cfg_unknown_policy`.
 >
 > **Keine Beruhigungszeit mehr:** Die Endschalter folgen den Eingängen sofort, nach einem Stopp ist der Stand also nicht

@@ -60,6 +60,8 @@ packages:
   check_relays_unique: !include checks/${'ok' if relays_used | length == relays_used | unique | list | length else 'CONFIG_ERROR_a_relay_is_used_for_two_functions'}.yaml
   check_input_numbers: !include checks/${'ok' if inputs_used | select('in', range(1, hw_inputs + 1) | list) | list | length == inputs_used | length else 'CONFIG_ERROR_an_input_number_does_not_exist_on_this_board'}.yaml
   check_relay_numbers: !include checks/${'ok' if relays_used | select('in', range(1, hw_relays + 1) | list) | list | length == relays_used | length else 'CONFIG_ERROR_a_relay_number_does_not_exist_on_this_board'}.yaml
+  # a dual roof is open / closed when both halves are: per direction both halves have a limit switch or none
+  check_half_limits: !include checks/${'ok' if roof_mode == 'single' or (((input_limit_open_h1 != 'none' or input_limit_open_aux_h1 != 'none') == (input_limit_open_h2 != 'none' or input_limit_open_aux_h2 != 'none')) and ((input_limit_close_h1 != 'none' or input_limit_close_aux_h1 != 'none') == (input_limit_close_h2 != 'none' or input_limit_close_aux_h2 != 'none'))) else 'CONFIG_ERROR_a_dual_roof_needs_limit_switches_on_both_halves_or_on_none_for_each_direction'}.yaml
   check_single_roof: !include checks/${'ok' if roof_mode != 'single' or not half_2_wired else 'CONFIG_ERROR_a_single_roof_must_not_wire_half_2_set_all_h2_keys_to_none'}.yaml
   check_half_2_motors: !include checks/${'ok' if roof_mode == 'single' or (relay_open_h2 != 'none' and relay_close_h2 != 'none') else 'CONFIG_ERROR_a_dual_roof_needs_relay_open_h2_and_relay_close_h2'}.yaml
   check_half_1_motors: !include checks/${'ok' if relay_open_h1 != 'none' and relay_close_h1 != 'none' else 'CONFIG_ERROR_relay_open_h1_and_relay_close_h1_must_be_set'}.yaml

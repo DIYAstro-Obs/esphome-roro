@@ -182,5 +182,8 @@ async def apply_profile(
         assert unsafe_action == "none", f"profile {profile.id!r} wires no unsafe input: {unsafe_action!r} cannot be set"
 
     if mark_closed:
-        await r.press("Override: Mark Roof as CLOSED")
+        # the roof model starts closed; without close limit switches nothing reports it, so it is marked closed
+        # (the override button only exists without a close limit switch)
+        if r.has("button", "Override: Mark Roof as CLOSED"):
+            await r.press("Override: Mark Roof as CLOSED")
         await r.wait_status("CLOSED", timeout=3)

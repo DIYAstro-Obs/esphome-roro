@@ -1,0 +1,13 @@
+# =========================================================
+# SLOT: override button "Mark Roof as OPEN / CLOSED"
+# Included with: name, icon, state (RS_OPEN / RS_CLOSED)
+#
+# Only without a limit switch for that direction (roro.yaml): with one the status follows the switch, and a mark
+# would only be replaced by INTERMEDIATE at once (with a drift warning).
+# =========================================================
+button:
+  - platform: template
+    name: "${name}"
+    icon: "${icon}"
+    on_press:
+      - lambda: 'id(set_roof_state).execute(${state});'

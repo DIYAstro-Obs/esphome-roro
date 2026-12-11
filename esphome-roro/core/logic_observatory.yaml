@@ -21,19 +21,8 @@ text_sensor:
     id: alarm_observatory
     icon: "mdi:alert-decagram"
 
-# --- 1b. BUTTONS ---
-button:
-  - platform: template
-    name: "Override: Mark Roof as OPEN"
-    icon: "mdi:arrow-up-circle"
-    on_press:
-      - lambda: 'id(set_roof_state).execute(RS_OPEN);'
-
-  - platform: template
-    name: "Override: Mark Roof as CLOSED"
-    icon: "mdi:arrow-down-circle"
-    on_press:
-      - lambda: 'id(set_roof_state).execute(RS_CLOSED);'
+# (The buttons "Override: Mark Roof as OPEN / CLOSED" only exist without a limit switch for that direction:
+#  slots/override_button.yaml, included by roro.yaml.)
 
 # --- 2. GLOBALS ---
 globals:
@@ -92,6 +81,20 @@ globals:
   - id: last_motion_ms
     type: uint32_t
     initial_value: "0"
+  # The same per direction (a motor relay of that direction, or a sequence that runs that way): leaving a limit
+  # shortly after a movement AWAY from it is no drift; one that is lost after a movement towards it is reported.
+  - id: last_open_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: last_close_ms
+    type: uint32_t
+    initial_value: "0"
+
+  # A motor relay of the other direction was on when a sequence started (the roof reverses): the sequence waits
+  # 300 ms after switching it off, like the interlock of the manual motor switches (slots/motor.yaml).
+  - id: seq_reversing
+    type: bool
+    initial_value: "false"
 
   # millis() when the boot was complete (0 while it runs; millis() does not start at 0 on every platform)
   - id: boot_ms
@@ -224,9 +227,7 @@ script:
       dir: int
       auto_close: bool  # true when the auto-close watchdog starts the close (unsafe condition)
     then:
-      - lambda: |-
-          id(alarm_observatory).publish_state("CLEAR");
-          id(seq_dir) = dir;
+      - lambda: 'id(seq_dir) = dir;'
       # ====================================================
       # PRE-STEP: ABORT OPPOSING DIRECTION + E-STOP CHECK
       # A request for the other direction has already replaced the running sequence (mode restart); the
@@ -248,6 +249,11 @@ script:
           id: drive_prepare
           new_dir: !lambda 'return dir;'
       - script.wait: drive_prepare
+      - lambda: |-
+          id(seq_reversing) = dir > 0 ? (id(motor_relay_close).state || id(motor_relay_close_aux).state ||
+                                         id(motor_relay_close_2).state || id(motor_relay_close_aux_2).state)
+                                      : (id(motor_relay_open).state || id(motor_relay_open_aux).state ||
+                                         id(motor_relay_open_2).state || id(motor_relay_open_aux_2).state);
       - if:
           condition:
             lambda: 'return dir > 0;'
@@ -260,6 +266,15 @@ script:
       - switch.turn_off: logical_power_h1
       - switch.turn_off: logical_power_h2
       - switch.turn_off: logical_siren
+      # The roof reverses: the motor relays of the other direction get 300 ms to drop out before anything can switch
+      # the new direction on (H-bridge), also with "Warning Delay" 0 and without a power relay
+      - if:
+          condition:
+            lambda: 'return id(seq_reversing);'
+          then:
+            - delay: 300ms
+      # A refused request (E-STOP lock, limit conflict) sets its reason without clearing the alarm first; every other
+      # request starts with a clear alarm (an automatic close with its reason)
       - lambda: |-
           id(roof_moving) = false;
           if (id(estop_locked)) {
@@ -273,6 +288,7 @@ script:
             id(sequence_move).stop();
             return;
           }
+          id(alarm_observatory).publish_state(auto_close ? "Auto-Close: Unsafe!" : "CLEAR");
           if (id(roof_state) == (dir > 0 ? RS_OPEN : RS_CLOSED)) {
             id(sequence_move).stop();
             return;
@@ -471,6 +487,9 @@ script:
             id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
             id(cover_observatory_roof).publish_state();
           } else {
+            // an automatic close that did not reach its limit (jammed, broken switch) is not tried again every 5 s
+            // until a person starts a movement, like a limit switch that did not release
+            if (auto_close) id(drive_fault) = true;
             id(alarm_observatory).publish_state("ERROR: Limit Not Reached!");
             id(set_roof_state).execute(RS_STOPPED);
             id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
@@ -603,8 +622,12 @@ interval:
           std::string action = id(cfg_unsafe_action).current_option();
           if (action != "auto_close" && action != "prevent_and_close") return;
 
-          // A limit switch did not release (jammed drive): no automatic retry until a person starts a movement.
+          // A limit switch did not release or an automatic close did not reach its limit (jammed drive, broken
+          // switch): no automatic retry until a person starts a movement.
           if (id(drive_fault)) return;
+
+          // The E-STOP lock and a limit conflict refuse every movement: no request every 5 s.
+          if (id(estop_locked) || id(limit_conflict) != 0) return;
 
           // Don't interfere with a running sequence. roof_moving only covers the travel itself;
           // a sequence is also active in its pre-check and warning phase.
@@ -634,21 +657,23 @@ interval:
 
           // All conditions met: trigger auto-close
           ESP_LOGW("watchdog", "Unsafe condition detected while OPEN — triggering auto-close");
-          // The close sequence publishes its own statuses (and clears the alarm when it starts), so
-          // the reason is published afterwards, unless the sequence aborted with an error alarm
-          // (E-STOP lock, mount not parked, ...), which must stay visible.
+          // The close sequence publishes its own statuses and starts with the alarm "Auto-Close: Unsafe!" (an
+          // error of an aborted sequence, e.g. mount not parked, replaces it).
           id(request_move).execute(-1, true);
-          if (id(alarm_observatory).state == "CLEAR") id(alarm_observatory).publish_state("Auto-Close: Unsafe!");
 
-  # Last motor activity, for the idle check of limits_changed
+  # Last motor activity, for the idle check of limits_changed, and per direction for the drift warning (cover)
   - interval: 250ms
     then:
       - lambda: |-
-          if (id(sequence_move).is_running() || id(roof_moving) ||
-              id(motor_relay_open).state || id(motor_relay_close).state || id(motor_relay_open_aux).state ||
-              id(motor_relay_close_aux).state || id(motor_relay_open_2).state || id(motor_relay_close_2).state ||
-              id(motor_relay_open_aux_2).state || id(motor_relay_close_aux_2).state)
-            id(last_motion_ms) = millis();
+          const uint32_t now = millis();
+          const bool seq = id(sequence_move).is_running() || id(roof_moving);
+          const bool open_on = id(motor_relay_open).state || id(motor_relay_open_aux).state ||
+                               id(motor_relay_open_2).state || id(motor_relay_open_aux_2).state;
+          const bool close_on = id(motor_relay_close).state || id(motor_relay_close_aux).state ||
+                                id(motor_relay_close_2).state || id(motor_relay_close_aux_2).state;
+          if (seq || open_on || close_on) id(last_motion_ms) = now;
+          if (open_on || (seq && id(seq_dir) > 0)) id(last_open_ms) = now;
+          if (close_on || (seq && id(seq_dir) < 0)) id(last_close_ms) = now;
 
 # --- 5. COVER ENTITY ---
 # Exposes the roof to Home Assistant as a garage door cover.
@@ -701,20 +726,23 @@ cover:
       // 4. Advanced Drift Diagnostics
       if (next_pos == 0.5f) {
         // A drift warning never replaces the E-STOP alarm (the lock stays visible until reset) or an error
-        // (e.g. a limit switch that changed while the roof stood still). Leaving a limit while a motor relay is on
-        // (a manual motor switch moves the roof) or in the 3 s after one was on (the roof comes to rest) is no drift:
-        // the status changes without a warning.
-        const bool moving =
-            id(motor_relay_open).state || id(motor_relay_close).state || id(motor_relay_open_aux).state ||
-            id(motor_relay_close_aux).state || id(motor_relay_open_2).state || id(motor_relay_close_2).state ||
-            id(motor_relay_open_aux_2).state || id(motor_relay_close_aux_2).state ||
-            millis() - id(last_motion_ms) < 3000;
-        const bool keep_alarm = moving || id(estop_locked) || id(alarm_observatory).state.rfind("ERROR", 0) == 0;
+        // (e.g. a limit switch that changed while the roof stood still). Leaving a limit while a motor relay of the
+        // other direction is on (a manual motor switch moves the roof away) or in the 3 s after one was on (the roof
+        // comes to rest) is no drift: the status changes without a warning. A limit that is lost right after a
+        // movement towards it (the roof springs back, a loose switch) is reported.
+        const uint32_t now = millis();
+        const bool keep_alarm = id(estop_locked) || id(alarm_observatory).state.rfind("ERROR", 0) == 0;
         if (st == RS_OPEN) {
-           if (!keep_alarm) id(alarm_observatory).publish_state("WARNING: Roof drifted from OPEN limit!");
+           const bool closing = id(motor_relay_close).state || id(motor_relay_close_aux).state ||
+                                id(motor_relay_close_2).state || id(motor_relay_close_aux_2).state ||
+                                now - id(last_close_ms) < 3000;
+           if (!keep_alarm && !closing) id(alarm_observatory).publish_state("WARNING: Roof drifted from OPEN limit!");
            id(set_roof_state).execute(RS_INTERMEDIATE);
         } else if (st == RS_CLOSED) {
-           if (!keep_alarm) id(alarm_observatory).publish_state("WARNING: Roof drifted from CLOSE limit!");
+           const bool opening = id(motor_relay_open).state || id(motor_relay_open_aux).state ||
+                                id(motor_relay_open_2).state || id(motor_relay_open_aux_2).state ||
+                                now - id(last_open_ms) < 3000;
+           if (!keep_alarm && !opening) id(alarm_observatory).publish_state("WARNING: Roof drifted from CLOSE limit!");
            id(set_roof_state).execute(RS_INTERMEDIATE);
         } else if (st == RS_STOPPED || st == RS_UNKNOWN) {
            // First time we realize we are lost after a stop or boot

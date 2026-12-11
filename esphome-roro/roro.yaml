@@ -190,6 +190,14 @@ packages:
     file: core/slots/unsafe${'_off' if input_unsafe_4 == 'none' else ''}.yaml
     vars: {n: 4, pin: "${input_unsafe_4}"}
 
+  # --- override buttons: only without a limit switch for the direction (with one the status follows it) -------
+  override_open: !include
+    file: core/slots/${'override_button' if [input_limit_open_h1, input_limit_open_aux_h1, input_limit_open_h2, input_limit_open_aux_h2] | reject('equalto', 'none') | list | length == 0 else 'none'}.yaml
+    vars: {name: "Override: Mark Roof as OPEN", icon: "mdi:arrow-up-circle", state: RS_OPEN}
+  override_close: !include
+    file: core/slots/${'override_button' if [input_limit_close_h1, input_limit_close_aux_h1, input_limit_close_h2, input_limit_close_aux_h2] | reject('equalto', 'none') | list | length == 0 else 'none'}.yaml
+    vars: {name: "Override: Mark Roof as CLOSED", icon: "mdi:arrow-down-circle", state: RS_CLOSED}
+
   # --- drive module: motor relays or impulse (drive: in roro-config.yaml) ---------------------
   # (an unknown drive falls back to relay here; the check below names the wrong value)
   drive: !include core/drive_${drive if drive in ['relay', 'impulse'] else 'relay'}.yaml

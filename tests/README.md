@@ -47,12 +47,12 @@ The simulation uses port 6053, run only one pytest process at a time. The first 
 | `wiring.py` | The wiring of the simulated installations (layouts): which relay / input carries which function, as keys of roro-config.yaml |
 | `roro.py` | Test client: process start/restart, entity access, waiting, relay interlock check |
 | `profiles.py` | Installation profiles: roof mode, drive, limit logic and wiring select the compiled build (`Profile.build`, listed in `BUILDS`); only the operating values (timings, ...) are applied through the entities |
-| `test_roof_motion.py` | Regular behaviour: open/close, stagger, stop, E-STOP, unsafe, auto-close, wall button, manual switches (interlock, power relay, stop at the limit) |
+| `test_roof_motion.py` | Regular behaviour: open/close, stagger, stop, E-STOP, unsafe, auto-close, wall button, manual switches (interlock, power relay, stop at the limit), drift warning, pause when the roof reverses |
 | `test_functions.py` | Warning delay and siren, aux switches, unsafe inputs (arming, cooldown, channels, all actions), mount parked, wall buttons |
 | `test_limits.py` | Limit logic (primary/aux/or/and), dead primary switch, NC limit switches, no limit switches, a jammed half |
 | `test_impulse_modes.py` | Impulse drives (pulse length, power relay order, toggle vs. pair, jam, reversing, stop) |
 | `test_aux_drives.py` | Two drives per half (aux relays): both run together, Stop stops both, each has its own manual switch and interlock and stops at its own limit switch |
-| `test_limit_monitoring.py` | Limit switch monitoring: a switch of the start position that does not release, an open and a close switch at once, a change while the roof stands still (roof model: `Sim Close Limit Stuck H1`, `Sim Push H1`) |
+| `test_limit_monitoring.py` | Limit switch monitoring: a switch of the start position that does not release (and an automatic close that does not reach its limit: no retry), an open and a close switch at once, a change while the roof stands still (roof model: `Sim Close Limit Stuck H1`, `Sim Push H1`) |
 | `test_regressions.py` | Regression tests for the bugs found in the review (status after aborts and reboots, NC inputs) |
 | `test_config_checks.py` | Wrong configurations fail with a message that names the problem; right ones produce exactly the wired entities (`esphome config` only, nothing is compiled) |
 | `ci/` | Dummy secrets for the firmware compile (CI and local; the network variant is `esphome -s network wifi ...`) |

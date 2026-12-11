@@ -43,7 +43,8 @@ def run_config(tmp_path: pathlib.Path, overrides: dict, base: "pathlib.Path | No
     return result.returncode, result.stdout + result.stderr
 
 
-DUAL = {"roof_mode": "dual_sync", "relay_open_h2": 3, "relay_close_h2": 4}
+DUAL_MOTORS = {"roof_mode": "dual_sync", "relay_open_h2": 3, "relay_close_h2": 4}
+DUAL = {**DUAL_MOTORS, "input_limit_open_h2": 3, "input_limit_close_h2": 4}  # limit switches on both halves
 RELAY_BOARD = {"hardware": "esp32_relay_x2", "network": "wifi"}  # relays 1..2, inputs 1..4, no Ethernet, no I2C
 
 INVALID = [
@@ -55,6 +56,11 @@ INVALID = [
     ({"relay_open_h1": "none"}, "CONFIG_ERROR_relay_open_h1_and_relay_close_h1_must_be_set"),
     ({"relay_close_h1": "none"}, "CONFIG_ERROR_relay_open_h1_and_relay_close_h1_must_be_set"),
     ({"roof_mode": "dual_sync"}, "CONFIG_ERROR_a_dual_roof_needs_relay_open_h2_and_relay_close_h2"),
+    (DUAL_MOTORS, "CONFIG_ERROR_a_dual_roof_needs_limit_switches_on_both_halves_or_on_none_for_each_direction"),
+    (
+        {**DUAL, "input_limit_close_h2": "none"},
+        "CONFIG_ERROR_a_dual_roof_needs_limit_switches_on_both_halves_or_on_none_for_each_direction",
+    ),
     (
         {"relay_open_h2": 3, "relay_close_h2": 4},
         "CONFIG_ERROR_a_single_roof_must_not_wire_half_2_set_all_h2_keys_to_none",
@@ -197,6 +203,9 @@ def test_a_wired_function_has_its_entities(tmp_path):
             "input_unsafe_1": 6,
             "input_unsafe_3": 7,
             "input_mount_parked": 8,
+            # no close switches (frees input 4): both halves alike
+            "input_limit_close_h1": "none",
+            "input_limit_close_h2": "none",
             "input_limit_open_aux_h1": 4,
         },
     )
@@ -295,6 +304,19 @@ def test_a_relay_drive_has_no_impulse_duration_and_a_single_roof_no_second_half_
     assert has_entity(output, "Travel Time Open")
 
 
+def test_the_override_buttons_only_exist_without_a_limit_switch_for_their_direction(tmp_path):
+    """With a limit switch the status follows it; a mark would only be replaced by INTERMEDIATE at once."""
+    code, output = run_config(tmp_path, {})
+    assert code == 0, output[:1500]
+    assert not has_entity(output, "Override: Mark Roof as OPEN")
+    assert not has_entity(output, "Override: Mark Roof as CLOSED")
+
+    code, output = run_config(tmp_path / "open", {"input_limit_open_h1": "none"})
+    assert code == 0, output[:1500]
+    assert has_entity(output, "Override: Mark Roof as OPEN")
+    assert not has_entity(output, "Override: Mark Roof as CLOSED")
+
+
 def test_without_limit_switches_there_is_no_limit_release_time(tmp_path):
     code, output = run_config(tmp_path, {"input_limit_open_h1": "none", "input_limit_close_h1": "none"})
     assert code == 0, output[:1500]
@@ -309,6 +331,8 @@ def test_a_fully_wired_installation_has_every_operating_value(tmp_path):
             "drive": "impulse",
             "relay_open_h2": 3,
             "relay_close_h2": 4,
+            "input_limit_open_h2": 3,
+            "input_limit_close_h2": 4,
             "relay_power_h1": 5,
             "relay_siren": 7,
             "input_mount_parked": 7,

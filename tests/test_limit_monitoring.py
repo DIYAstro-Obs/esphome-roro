@@ -2,7 +2,7 @@
 
 1. Release check: every limit switch of the start position has to release within the Limit Release Time after the
    drive of its half started; otherwise everything stops and the alarm names the switch. The automatic close does
-   not try again until a person starts a movement.
+   not try again until a person starts a movement (nor after an automatic close that did not reach its limit).
 2. An open and a close switch of one half cannot be on at the same time (a broken switch or wire): a running
    sequence stops, no movement starts while it lasts.
 3. With a relay drive no limit switch may change while the roof stands still (pushed by hand, moving by itself).
@@ -63,6 +63,30 @@ async def test_no_automatic_close_after_a_release_fault_until_a_person_starts_on
     await roro.settle(12)  # two more rounds of the watchdog
     assert roro.pulses(f"Hardware Relay {SINGLE.close_relay()}", after=t0) == []
     assert roro.alarm() == "ERROR: Limit Open Not Released!"
+
+    await roro.switch("Sim Stuck", False)  # the jam is cleared, a person closes the roof
+    roro.cover_close()
+    await roro.wait_status("CLOSED", timeout=15)
+
+
+async def test_no_automatic_close_after_one_that_did_not_reach_its_limit(roro):
+    """An automatic close that ends with "Limit Not Reached" (jammed on the way, broken switch) is not started again
+    every 5 s; a person can still close the roof."""
+    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=10)
+    await roro.sim_input(wiring.RAIN_INPUT, True)  # rain: the watchdog closes the roof (it checks every 5 s)
+
+    close_relay = f"Hardware Relay {SINGLE.close_relay()}"
+    await roro.wait_for("switch", close_relay, lambda v: v is True, 10, "automatic close started")
+    await roro.settle(1.5)  # past the open aux switch (60 %): the start position is left, the release check is done
+    await roro.switch("Sim Stuck", True)  # the roof jams halfway
+
+    await roro.wait_alarm("ERROR: Limit Not Reached!", timeout=10)
+    t0 = time.monotonic()
+    await roro.settle(12)  # two more rounds of the watchdog
+    assert roro.pulses(close_relay, after=t0) == []
+    assert roro.alarm() == "ERROR: Limit Not Reached!"
 
     await roro.switch("Sim Stuck", False)  # the jam is cleared, a person closes the roof
     roro.cover_close()

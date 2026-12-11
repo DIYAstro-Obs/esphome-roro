@@ -377,6 +377,44 @@ async def test_stop_right_after_start_raises_no_drift_warning(roro):
         await roro.wait_status("CLOSED", timeout=20)
 
 
+async def test_a_limit_lost_right_after_arriving_raises_the_drift_warning(roro):
+    """The roof springs back off the limit it has just reached (or the switch is loose): a drift, although it is within
+    the 3 s after the movement. Only a movement away from a limit is no drift."""
+    await apply_profile(roro, SINGLE)  # closed
+    roro.cover_open()
+    await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 10, "motor running")
+    await roro.settle(1.0)
+    roro.cover_stop()
+    await roro.wait_stopped()
+    await roro.settle(3.5)  # the 3 s after the opening are over
+
+    roro.cover_close()
+    await roro.wait_status("CLOSED", timeout=15)
+    await roro.switch("Sim Push H1", True)  # pushed off the close limit right away
+    await roro.wait_alarm("WARNING: Roof drifted from CLOSE limit!", timeout=2)
+    await roro.switch("Sim Push H1", False)
+    assert roro.status() == "INTERMEDIATE"
+
+
+async def test_a_reversing_roof_gets_a_pause_between_the_directions(roro):
+    """Close while the roof opens: the open relay is off for 300 ms before the close relay comes on (H-bridge), also
+    with Warning Delay 0 and Power Relay Delay 0 (the test timing of the profiles)."""
+    await apply_profile(roro, SINGLE)
+    roro.cover_open()
+    await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 10, "motor running")
+    await roro.settle(1.0)
+
+    t0 = time.monotonic()
+    roro.cover_close()
+    await roro.wait_for("switch", "Hardware Relay 1", lambda v: v is True, 5, "close relay on")
+    off = roro.when("switch", "Hardware Relay 0", False, after=t0)
+    on = roro.first_on("Hardware Relay 1", after=t0)
+    assert off is not None and on is not None
+    # (the API batches state reports, so the measured pause can be up to ~0.1 s shorter)
+    assert on - off >= 0.2, f"the close relay came on {on - off:.3f} s after the open relay went off"
+    await roro.wait_status("CLOSED", timeout=15)
+
+
 async def test_estop_stops_and_locks_until_reset(roro):
     await apply_profile(roro, SINGLE)
 
