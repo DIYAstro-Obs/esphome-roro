@@ -278,6 +278,18 @@ async def test_a_manual_motor_switch_stops_at_its_limit(roro):
     assert "ERROR" not in (roro.alarm() or "")
 
 
+async def test_a_manual_move_raises_no_drift_warning(roro):
+    """Leaving a limit with a manual motor switch is no drift: the status changes without a warning."""
+    await apply_profile(roro, SINGLE)  # closed
+
+    await roro.switch("Motor Open", True)
+    await roro.wait_status("INTERMEDIATE", timeout=3)
+    assert "drifted" not in (roro.alarm() or ""), roro.alarm()
+    await roro.wait_for("switch", "Motor Open", lambda v: v is False, 8, "Motor Open off at the limit")
+    await roro.wait_status("OPEN", timeout=2)
+    assert "drifted" not in (roro.alarm() or ""), roro.alarm()
+
+
 async def test_a_manual_motor_switch_runs_on_from_a_limit_that_already_reports_the_end(roro):
     """Only the change counts: a limit switch that is on when the override starts (e.g. a stuck one) does not
     stop it, it runs until it is switched off."""

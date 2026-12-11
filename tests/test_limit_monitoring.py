@@ -137,7 +137,8 @@ async def test_the_manual_motor_switch_and_a_sequence_are_no_change_while_idle(r
 
 
 async def test_an_impulse_drive_is_not_checked_while_idle(roro):
-    """An impulse drive runs on by itself after its pulse and may have its own remote control."""
+    """An impulse drive runs on by itself after its pulse and may have its own remote control. Leaving the limit
+    without a motor relay on is still reported as a drift (a warning, the status becomes INTERMEDIATE)."""
     await apply_profile(roro, PAIR)
     await roro.settle(5.5)
 
@@ -145,4 +146,5 @@ async def test_an_impulse_drive_is_not_checked_while_idle(roro):
     await roro.settle(0.5)
     await roro.switch("Sim Push H1", False)
     await roro.settle(0.5)
-    assert "Idle" not in (roro.alarm() or "")
+    assert roro.alarm() == "WARNING: Roof drifted from CLOSE limit!"
+    assert roro.status() == "INTERMEDIATE"

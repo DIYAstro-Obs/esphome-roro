@@ -701,8 +701,15 @@ cover:
       // 4. Advanced Drift Diagnostics
       if (next_pos == 0.5f) {
         // A drift warning never replaces the E-STOP alarm (the lock stays visible until reset) or an error
-        // (e.g. a limit switch that changed while the roof stood still).
-        const bool keep_alarm = id(estop_locked) || id(alarm_observatory).state.rfind("ERROR", 0) == 0;
+        // (e.g. a limit switch that changed while the roof stood still). Leaving a limit while a motor relay is on
+        // (a manual motor switch moves the roof) or in the 3 s after one was on (the roof comes to rest) is no drift:
+        // the status changes without a warning.
+        const bool moving =
+            id(motor_relay_open).state || id(motor_relay_close).state || id(motor_relay_open_aux).state ||
+            id(motor_relay_close_aux).state || id(motor_relay_open_2).state || id(motor_relay_close_2).state ||
+            id(motor_relay_open_aux_2).state || id(motor_relay_close_aux_2).state ||
+            millis() - id(last_motion_ms) < 3000;
+        const bool keep_alarm = moving || id(estop_locked) || id(alarm_observatory).state.rfind("ERROR", 0) == 0;
         if (st == RS_OPEN) {
            if (!keep_alarm) id(alarm_observatory).publish_state("WARNING: Roof drifted from OPEN limit!");
            id(set_roof_state).execute(RS_INTERMEDIATE);

@@ -596,7 +596,7 @@ flowchart TD
     POS1(["position = OPEN = 1.0\nstatus = OPEN (falls anders)"])
     NOLIM_C{"Keine Close-Limits\nverdrahtet UND\nstatus == CLOSED?"}
     NOLIM_O{"Keine Open-Limits\nverdrahtet UND\nstatus == OPEN?"}
-    DRIFT{"Drift-Erkennung:\nStatus war OPEN/CLOSED\naber kein Limit aktiv"}
+    DRIFT{"Drift-Erkennung:\nStatus war OPEN/CLOSED\naber kein Limit aktiv\n(Warnung nicht, solange ein Motorrelais an ist\noder in den 3 s danach)"}
     WARN1(["alarm = WARNING: Roof drifted from OPEN limit!\nstatus = INTERMEDIATE\nposition = 0.5"])
     WARN2(["alarm = WARNING: Roof drifted from CLOSE limit!\nstatus = INTERMEDIATE\nposition = 0.5"])
     INT(["status = INTERMEDIATE\nposition = 0.5"])
