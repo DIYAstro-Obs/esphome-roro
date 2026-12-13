@@ -545,6 +545,11 @@ flowchart TD
 > E-STOP ist das gewollt: ein beim Booten betätigter E-STOP sperrt die Steuerung sofort. Ein beim Booten gehaltener
 > Wandtaster löst dagegen nichts aus.
 >
+> **Erster Wert des Alarms:** `Alarm Status` hat nach dem Booten keinen Wert, bis etwas ihn setzt. `boot.yaml` setzt
+> ihn `debounce_limit_ms` + 1 s nach dem Boot (die Eingänge haben dann ihren ersten Zustand gemeldet), aber nur, wenn
+> er noch leer ist: `E-STOP ACTIVE` bei `estop_locked`, der Konflikt-Text bei `limit_conflict`, sonst `CLEAR`. Ein
+> E-STOP oder Konflikt beim Booten hat den Alarm vorher schon selbst gesetzt; ein `CLEAR` davor gibt es nicht.
+>
 > **Nicht verdrahteter E-STOP:** ein Platzhalter, der nie aktiv wird (der Reset-Button bleibt vorhanden).
 
 ---

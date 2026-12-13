@@ -51,3 +51,13 @@ esphome:
               ESP_LOGW("safety", "after a reboot since the roof state is 'Unknown'!");
               ESP_LOGW("safety", "=========================================================");
             }
+        # "Alarm Status" has no value until something sets it, and a rule on "Alarm Status is not CLEAR" would read
+        # that as an alarm until the first movement. Give it one once the inputs have reported their first states
+        # (the debounce delays a limit switch), unless the E-STOP or a limit switch conflict set it already.
+        - delay: ${debounce_limit_ms}
+        - delay: 1s
+        - lambda: |-
+            if (id(alarm_observatory).has_state()) return;
+            if (id(estop_locked)) id(alarm_observatory).publish_state("E-STOP ACTIVE");
+            else if (id(limit_conflict) != 0) id(alarm_observatory).publish_state(roro_conflict_text(id(limit_conflict)));
+            else id(alarm_observatory).publish_state("CLEAR");

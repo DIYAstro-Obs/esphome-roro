@@ -179,7 +179,10 @@ interval:
           const float p1 = id(sim_pos_h1);
           const float p2 = id(sim_pos_h2);
           id(phys_input_0).publish_state(sw(!dead && p1 >= 1.0f));
-          id(phys_input_1).publish_state(sw(id(sim_close_stuck_h1).state || (!dead && p1 <= 0.0f)));
+          // RORO_SIM_CLOSE_STUCK_H1 (any value): the close switch of half 1 is stuck from the boot on
+          static const bool close_stuck_at_boot = getenv("RORO_SIM_CLOSE_STUCK_H1") != nullptr;
+          id(phys_input_1).publish_state(
+              sw(close_stuck_at_boot || id(sim_close_stuck_h1).state || (!dead && p1 <= 0.0f)));
           id(phys_input_2).publish_state(sw(!dead && p2 >= 1.0f));
           id(phys_input_3).publish_state(sw(!dead && p2 <= 0.0f));
           // Aux limit switches (inputs 12..15, when the layout wires them): they trigger before the end

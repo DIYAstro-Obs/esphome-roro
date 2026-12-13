@@ -4,6 +4,11 @@ BUG-1  An aborted sequence (unsafe condition, mount not parked) left the status 
 BUG-2  After a reboot the status stayed "INTERMEDIATE" instead of following the limit switches,
        so the auto-close watchdog did not act on an open roof (default policy `ignore`).
 BUG-3  The NC setting of an input was ignored for the E-STOP and the wall buttons.
+
+Found later:
+BUG-4  After a reboot "Alarm Status" had no value until the first movement, so a rule on "Alarm Status is not
+       CLEAR" reported an alarm. (Its first value does not cover an E-STOP or a limit switch conflict at boot:
+       test_roof_motion.py and test_limit_monitoring.py.)
 """
 import pytest
 
@@ -205,3 +210,16 @@ async def test_nc_wall_button_acts_when_its_contact_opens(roro):
 
     await roro.sim_input(7, False)  # contact opens: wall button "pressed"
     await roro.wait_status("OPEN", timeout=20)
+
+
+# --- BUG-4: Alarm Status has a value after a reboot ------------------------------------------
+async def test_the_alarm_is_clear_after_a_reboot(roro):
+    await apply_profile(roro, SINGLE)
+    await roro.switch("Sim Stuck", True)
+    roro.cover_open()
+    await roro.wait_alarm("ERROR: Limit Close Not Released!", timeout=10)
+
+    await roro.restart()
+
+    await roro.wait_alarm("CLEAR", timeout=5)
+    assert roro.status() == "CLOSED"

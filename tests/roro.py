@@ -29,6 +29,7 @@ class Roro:
         self.program = programs[default_build]
         self.workdir = workdir
         self.proc = None
+        self.started_at = 0.0
         self.client = None
         self.infos: dict[tuple[str, str], object] = {}  # (domain, name) -> entity info
         self.states: dict[tuple[str, int], object] = {}  # (domain, key) -> last state
@@ -41,6 +42,7 @@ class Roro:
 
     # ---- process / connection ------------------------------------------------------------
     async def start(self, **extra_env):
+        self.started_at = time.monotonic()  # events after this come from this run of the program
         env = dict(os.environ)
         env["ESPHOME_PREFDIR"] = str(self.workdir / "prefs")
         env.update({k: str(v) for k, v in extra_env.items()})

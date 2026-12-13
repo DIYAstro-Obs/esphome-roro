@@ -115,6 +115,20 @@ async def test_open_and_close_switch_at_once_block_every_movement(roro):
     await roro.wait_status("CLOSED", timeout=15)
 
 
+async def test_open_and_close_switch_at_once_at_boot_are_the_alarm_and_block_every_movement(roro):
+    await apply_profile(roro, SINGLE)
+
+    await roro.restart(RORO_SIM_POS=1.0, RORO_SIM_CLOSE_STUCK_H1=1)  # open roof, the close switch is stuck
+
+    await roro.wait_alarm(CONFLICT, timeout=5)
+    roro.cover_close()
+    await roro.settle(2.0)
+    assert roro.all_relays_off()
+    assert roro.alarm() == CONFLICT
+    # the first value of the alarm after the boot does not cover the conflict, not even for a moment
+    assert not roro.ever("text_sensor", "Alarm Status", "CLEAR", after=roro.started_at)
+
+
 async def test_open_and_close_switch_at_once_stop_a_moving_roof(roro):
     await apply_profile(roro, SINGLE)
     roro.cover_open()

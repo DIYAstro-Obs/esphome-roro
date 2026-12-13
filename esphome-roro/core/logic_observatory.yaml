@@ -16,6 +16,7 @@ text_sensor:
     id: status_observatory
     icon: "mdi:telescope"
 
+  # (its first value after a boot comes from boot.yaml)
   - platform: template
     name: "Alarm Status"
     id: alarm_observatory

@@ -467,6 +467,8 @@ async def test_an_estop_that_is_active_at_boot_locks_the_controller(roro):
     await roro.settle(1.5)
     assert roro.all_relays_off()
     assert roro.position(1) == pytest.approx(0.0, abs=0.02)
+    # the first value of the alarm after the boot does not cover the E-STOP, not even for a moment
+    assert not roro.ever("text_sensor", "Alarm Status", "CLEAR", after=roro.started_at)
     await roro.press("Reset E-STOP Lockout")  # still pressed: refused
     await roro.wait_alarm("E-STOP ACTIVE: release the E-STOP first", timeout=3)
 
