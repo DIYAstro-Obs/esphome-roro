@@ -13,7 +13,7 @@ Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
 - One configuration file for the wiring: which relay and input is used for what, compiled into the firmware
 - Configurable limit switches per half (primary, aux, or/and logic)
 - NC/NO input polarity per input
-- 4 unsafe inputs with arming delay and cooldown (rain, wind, power failure, etc.)
+- 4 unsafe inputs with arming delay and cooldown (rain, wind, power failure, etc.), and a timed override for a failed sensor
 - Auto-close watchdog when unsafe condition detected
 - E-STOP (latching, with reset button) and wall buttons
 - Roof status follows the limit switches, also after a reboot
@@ -78,7 +78,7 @@ flowchart TD
 
     %% ── Watchdog ─────────────────────────────────────────────
     subgraph WATCHDOG_BOX["Watchdog (alle 5s)"]
-        WATCHDOG{{"cfg_unsafe_action\n= auto_close?"}}
+        WATCHDOG{{"cfg_unsafe_action\n= auto_close?\n(nicht bei Override)"}}
     end
 
     %% ── Stop All Motors ──────────────────────────────────────
@@ -87,7 +87,7 @@ flowchart TD
     %% ── OPEN Sequence ────────────────────────────────────────
     subgraph SEQ_OPEN["sequence_move (open)"]
         O1["STEP 1: Pre-Check\nStatus → Pre-Check..."]
-        O1 --> O1A{"cfg_unsafe_action\n= prevent_open/both\nUND unsafe aktiv?"}
+        O1 --> O1A{"cfg_unsafe_action\n= prevent_open/both\nUND unsafe aktiv\nUND kein Override?"}
         O1A -->|ja| O_ERR1["Alarm → ERROR: Unsafe Condition!\nStatus → wie vor dem Pre-Check"]:::error
         O1A -->|nein| O2
 
@@ -311,7 +311,7 @@ Set `Limit Release Time` above the time your drive needs to leave its limit swit
 
 Defaults apply to a freshly flashed device; every value you change is stored and survives a reboot.
 
-**A value only exists in Home Assistant when the installation needs it:** the travel times of half 1 and the warning delay are always there; the values of half 2 need `roof_mode` `dual_sync` or `dual_stagger`, the stagger delay `dual_stagger`, the impulse durations `drive: impulse`, the power relay delay a wired `relay_power_h1 / h2`, the limit release time a wired limit switch, the siren switch `relay_siren`, the two mount parked switches `input_mount_parked`, `Unsafe Condition Action` and the unknown state policy at least one `input_unsafe_N`, and `Reset E-STOP Lockout` `input_estop`. The logic uses a fixed internal value (the default below) for a value that is not shown. With one roof half the entities of the half have no suffix (`Travel Time Open`, `Motor Open`, `Limit Open`, `Impulse Duration`); with two halves they are `... (Half 1)` and `... (Half 2)`.
+**A value only exists in Home Assistant when the installation needs it:** the travel times of half 1 and the warning delay are always there; the values of half 2 need `roof_mode` `dual_sync` or `dual_stagger`, the stagger delay `dual_stagger`, the impulse durations `drive: impulse`, the power relay delay a wired `relay_power_h1 / h2`, the limit release time a wired limit switch, the siren switch `relay_siren`, the two mount parked switches `input_mount_parked`, `Unsafe Condition Action`, the unknown state policy and the unsafe inputs override at least one `input_unsafe_N`, and `Reset E-STOP Lockout` `input_estop`. The logic uses a fixed internal value (the default below) for a value that is not shown. With one roof half the entities of the half have no suffix (`Travel Time Open`, `Motor Open`, `Limit Open`, `Impulse Duration`); with two halves they are `... (Half 1)` and `... (Half 2)`.
 
 | Setting | Range | Default | Description |
 |---------|-------|---------|-------------|
@@ -349,6 +349,20 @@ The global action `cfg_unsafe_action` defines what happens when any armed unsafe
 | `prevent_and_close` | Both: prevent opening and auto-close if open |
 
 **The default of a new controller is `none`:** an unsafe input is displayed, but the roof neither stays closed nor closes by itself until you set the action in Home Assistant (device, *Configuration*, `Unsafe Condition Action`). The choice is stored in the controller and survives a restart.
+
+The unsafe inputs protect the hardware, on every way to the roof (Home Assistant, automations, the astronomy software through the cover, the wall buttons) and without Home Assistant: wire the rain sensor to the controller. Whether the sky is good for observing (day, moon, clouds) is decided elsewhere, e.g. by [ASCOM Alpaca Safety](https://github.com/DIYAstro-Obs/ha-ascom-alpaca-safety) for the astronomy software; the controller does not read it.
+
+#### Unsafe Inputs Override
+
+For a failed sensor (e.g. a rain sensor that reports rain in the sun), switch on `Unsafe Inputs Override`. While it is on, an armed unsafe input neither blocks opening nor starts the automatic close; `Unsafe Input N` still shows the real state, and the E-STOP, the limit switch checks and the mount parked check still apply.
+
+| Entity | Description |
+|--------|-------------|
+| `Unsafe Inputs Override` | Switches the override on. It switches itself off after the duration and is **off after every restart** of the controller, so a forgotten override cannot stay on. |
+| `Unsafe Override Duration` | How long the override lasts from the moment it is switched on (1–1440 min, default 120). A changed value applies from the next switch-on; a running override keeps its end. |
+| `Unsafe Override Remaining` | The minutes left (rounded up), 0 while the override is off. |
+
+When the override ends while an input is armed and the roof is open, the automatic close follows at the next watchdog check (if the action includes it). `Alarm Status` is not changed by the override: a SafetyMonitor rule on "`Alarm Status` is not `CLEAR`" would otherwise report unsafe for the whole time. To ignore the inputs for good, set `Unsafe Condition Action` to `none`. The entities only exist with at least one wired unsafe input.
 
 ---
 

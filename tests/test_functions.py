@@ -1,5 +1,5 @@
 """Safety and convenience functions: warning delay and siren, auxiliary switches, unsafe inputs (arming
-delay, cooldown, several channels, all actions), mount parked check and the wall buttons.
+delay, cooldown, several channels, all actions, the override), mount parked check and the wall buttons.
 
 Simulated wiring of these tests (layout "full", see wiring.py): relay 6 = siren, relays 7 and 8 = auxiliary
 switches 1 and 2; input 4 = E-STOP, 5 = rain (unsafe 1), 6 = mount parked, 7 / 11 = wall button open / close,
@@ -350,6 +350,103 @@ async def test_the_watchdog_does_not_disturb_a_running_movement(roro):
     await roro.wait_status("OPEN", timeout=30)
 
     assert roro.first_on("Hardware Relay 1") is None  # no close was started during the opening
+
+
+# --- unsafe inputs override (a failed sensor) ---------------------------------------------------
+# In the simulation one minute of "Unsafe Override Duration" is one second (MINUTE_MS in sim/build_sim.py).
+OVERRIDE = "Unsafe Inputs Override"
+
+
+async def rain_armed(roro):
+    await roro.sim_input(wiring.RAIN_INPUT, True)
+    await roro.wait_for("binary_sensor", "Unsafe Input 1", lambda v: v is True, 3, "armed")
+
+
+async def test_the_override_is_off_and_nothing_remains_from_the_start(roro):
+    assert roro.value("switch", OVERRIDE) is False
+    assert roro.value("sensor", "Unsafe Override Remaining") == 0
+    assert roro.value("number", "Unsafe Override Duration") == 120
+
+
+@pytest.mark.parametrize("action", ["prevent_open", "prevent_and_close"])
+async def test_the_override_opens_the_roof_although_an_unsafe_input_is_armed(roro, action):
+    await apply_profile(roro, SINGLE, unsafe_action=action)
+    await rain_armed(roro)
+
+    await roro.switch(OVERRIDE, True)
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=25)
+
+    await roro.settle(6.0)  # more than one watchdog tick: no automatic close while the override runs
+    assert roro.status() == "OPEN"
+    assert roro.value("binary_sensor", "Unsafe Input 1") is True  # the input still shows the rain
+    assert roro.alarm() == "CLEAR"  # left alone: safety rules on "Alarm Status is not CLEAR"
+
+
+async def test_after_the_override_the_watchdog_closes_the_roof_in_the_rain_again(roro):
+    await apply_profile(roro, SINGLE, unsafe_action="prevent_and_close")
+    await roro.number("Unsafe Override Duration", 8)
+    await rain_armed(roro)
+
+    t0 = time.monotonic()
+    await roro.switch(OVERRIDE, True)
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=25)
+
+    await roro.wait_for("switch", OVERRIDE, lambda v: v is False, 12, "override ended")
+    assert 7.0 <= roro.when("switch", OVERRIDE, False, after=t0) - t0 <= 10.0
+    await roro.wait_status("CLOSED", timeout=30)
+    assert "Auto-Close" in (roro.alarm() or "")
+    roro.cover_open()
+    await roro.wait_alarm("ERROR: Unsafe Condition!", timeout=5)  # and the rain blocks opening again
+
+
+async def test_the_remaining_minutes_count_down_and_are_zero_when_off(roro):
+    await apply_profile(roro, SINGLE)
+    await roro.number("Unsafe Override Duration", 6)
+
+    await roro.switch(OVERRIDE, True)
+    await roro.wait_for("sensor", "Unsafe Override Remaining", lambda v: v == 6, 2, "6 left")
+    await roro.wait_for("sensor", "Unsafe Override Remaining", lambda v: v is not None and v <= 4, 4, "counting down")
+
+    await roro.switch(OVERRIDE, False)
+    await roro.wait_for("sensor", "Unsafe Override Remaining", lambda v: v == 0, 2, "zero when off")
+
+
+async def test_a_new_duration_does_not_change_a_running_override(roro):
+    await apply_profile(roro, SINGLE)
+    await roro.number("Unsafe Override Duration", 4)
+    await roro.switch(OVERRIDE, True)
+
+    await roro.number("Unsafe Override Duration", 60)
+
+    await roro.wait_for("switch", OVERRIDE, lambda v: v is False, 7, "ended after the duration it started with")
+
+
+async def test_a_restart_ends_the_override_and_keeps_the_duration(roro):
+    await apply_profile(roro, SINGLE)
+    await roro.number("Unsafe Override Duration", 30)
+    await roro.switch(OVERRIDE, True)
+
+    await roro.restart()
+
+    await roro.wait_for("switch", OVERRIDE, lambda v: v is False, 5, "off after the restart")
+    await roro.wait_for("sensor", "Unsafe Override Remaining", lambda v: v == 0, 5, "nothing remains")
+    await roro.wait_for("number", "Unsafe Override Duration", lambda v: v == 30, 5, "duration kept")
+
+
+async def test_the_estop_still_locks_while_the_override_is_on(roro):
+    await apply_profile(roro, SINGLE, unsafe_action="prevent_open")
+    await roro.switch(OVERRIDE, True)
+
+    await roro.sim_input(wiring.ESTOP_INPUT, True)
+    await roro.wait_alarm("E-STOP ACTIVE", timeout=3)
+    await roro.sim_input(wiring.ESTOP_INPUT, False)
+    roro.cover_open()
+    await roro.settle(1.5)
+
+    assert roro.all_relays_off()
+    assert roro.position(1) == pytest.approx(0.0, abs=0.02)
 
 
 # --- mount parked check -----------------------------------------------------------------------

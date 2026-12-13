@@ -185,6 +185,9 @@ def test_a_function_that_is_not_wired_has_no_entity(tmp_path):
         "Motor Open (Half 2)",
         "Unsafe Input 1",
         "Unsafe 1 Arm Delay",
+        "Unsafe Inputs Override",
+        "Unsafe Override Duration",
+        "Unsafe Override Remaining",
         "Auxiliary Switch 1",
         "Aux Switch 1 - Start ON",
         "Mount Parked",
@@ -219,6 +222,8 @@ def test_a_wired_function_has_its_entities(tmp_path):
         "Unsafe 1 Arm Delay",
         "Unsafe 1 Cooldown",
         "Unsafe Input 3",
+        "Unsafe Inputs Override",
+        "Unsafe Override Remaining",
         "Mount Parked",
         "Limit Open Aux (Half 1)",
     ):
@@ -279,6 +284,7 @@ OPERATING_VALUES = [
     "Require Mount Parked for Auto-Close",
     "Unsafe Condition Action",
     "Watchdog: Unknown State Policy",
+    "Unsafe Override Duration",
 ]
 # the same values of a roof with one half: no suffix, no second half
 OPERATING_VALUES_SINGLE = [name.replace(" (Half 1)", "") for name in OPERATING_VALUES if "(Half 2)" not in name]

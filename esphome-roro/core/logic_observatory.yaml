@@ -299,6 +299,7 @@ script:
       # Open: UNSAFE CONDITION CHECK (prevent_open)
       #   cfg_unsafe_action = "none" -> skip (no prevention).
       #   Unsafe input not wired -> its unsafe_input_N stand-in is always false -> passes.
+      #   "Unsafe Inputs Override" on -> passes (a failed sensor; it ends by itself).
       #   Rain, wind, etc. are handled via unsafe inputs — not hardcoded.
       # Close: MOUNT PARKED CHECK
       #   cfg_require_parked = off -> skip (pass-through).
@@ -314,7 +315,9 @@ script:
             if (action == "prevent_open" || action == "prevent_and_close") {
               bool any_unsafe = id(unsafe_input_1).state || id(unsafe_input_2).state
                              || id(unsafe_input_3).state || id(unsafe_input_4).state;
-              if (any_unsafe) {
+              if (any_unsafe && id(unsafe_override).state) {
+                ESP_LOGW("safety", "Opening although an unsafe input is armed: the unsafe inputs override is on");
+              } else if (any_unsafe) {
                 id(alarm_observatory).publish_state("ERROR: Unsafe Condition!");
                 id(set_roof_state).execute(id(state_before_check));
                 id(sequence_move).stop();
@@ -612,7 +615,7 @@ script:
 
 # --- 4. AUTO-CLOSE WATCHDOG ---
 # Checks every 5s if the roof is open while an unsafe condition is active.
-# Only acts if cfg_unsafe_action includes "auto_close".
+# Only acts if cfg_unsafe_action includes "auto_close", and not while "Unsafe Inputs Override" is on.
 # Unsafe arming delays (10s+) ensure no false triggers on startup.
 interval:
   - interval: 5s
@@ -621,6 +624,9 @@ interval:
           // Only act if auto-close action is configured
           std::string action = id(cfg_unsafe_action).current_option();
           if (action != "auto_close" && action != "prevent_and_close") return;
+
+          // The unsafe inputs are overridden for a time (a failed sensor): they do not close the roof.
+          if (id(unsafe_override).state) return;
 
           // A limit switch did not release or an automatic close did not reach its limit (jammed drive, broken
           // switch): no automatic retry until a person starts a movement.

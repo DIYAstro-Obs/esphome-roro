@@ -1,0 +1,12 @@
+# =========================================================
+# SLOT: "Unsafe Inputs Override" without an unsafe input (stand-in, no entity in Home Assistant)
+# Included with: nothing
+#
+# Always off: with no unsafe input there is nothing to override.
+# =========================================================
+switch:
+  - platform: template
+    id: unsafe_override
+    internal: true
+    optimistic: true
+    restore_mode: ALWAYS_OFF

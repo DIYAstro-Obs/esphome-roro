@@ -1,0 +1,88 @@
+# =========================================================
+# SLOT: "Unsafe Inputs Override": the unsafe inputs are ignored for a time
+# Included with: nothing
+#
+# For a failed sensor (e.g. a rain sensor that reports rain in the sun): while the switch is on, an armed unsafe input
+# neither blocks opening nor starts the automatic close. "Unsafe Input N" still shows the real state; the E-STOP, the
+# limit switch checks and the mount parked check are not affected. The switch ends by itself after
+# "Unsafe Override Duration" and is off after every restart of the controller, so a forgotten override cannot stay.
+# To ignore the inputs for good, set "Unsafe Condition Action" to `none`.
+#
+# Only exists when at least one unsafe input is wired (stand-in: unsafe_override_off.yaml). "Alarm Status" is left
+# alone on purpose: safety rules on "Alarm Status is not CLEAR" would report unsafe for the whole override.
+# =========================================================
+globals:
+  # millis() when the running override ends
+  - id: unsafe_override_end_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+number:
+  - platform: template
+    id: cfg_unsafe_override_duration
+    name: "Unsafe Override Duration"
+    icon: "mdi:timer-cog-outline"
+    entity_category: config
+    min_value: 1
+    max_value: 1440
+    step: 1
+    unit_of_measurement: "min"
+    mode: box
+    optimistic: true
+    restore_value: true
+    initial_value: 120
+
+switch:
+  - platform: template
+    id: unsafe_override
+    name: "Unsafe Inputs Override"
+    icon: "mdi:shield-off-outline"
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    # A changed duration applies from the next switch-on: a running override keeps its end.
+    on_turn_on:
+      - lambda: |-
+          const uint32_t ms = roro_override_ms(id(cfg_unsafe_override_duration).state);
+          id(unsafe_override_end_ms) = millis() + ms;
+          ESP_LOGW("safety", "Unsafe inputs override ON for %u min: the unsafe inputs neither block opening nor close the roof",
+                   (unsigned) (ms / roro_minute_ms));
+          id(unsafe_override_remaining).publish_state(roro_override_left_min(id(unsafe_override_end_ms), millis()));
+    on_turn_off:
+      - lambda: |-
+          if (id(unsafe_override_end_ms) != 0) ESP_LOGI("safety", "Unsafe inputs override OFF");  // not at boot
+          id(unsafe_override_end_ms) = 0;
+          id(unsafe_override_remaining).publish_state(0);
+
+sensor:
+  - platform: template
+    id: unsafe_override_remaining
+    name: "Unsafe Override Remaining"
+    icon: "mdi:timer-sand"
+    entity_category: diagnostic
+    unit_of_measurement: "min"
+    accuracy_decimals: 0
+    update_interval: never
+
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        - sensor.template.publish:
+            id: unsafe_override_remaining
+            state: 0
+
+interval:
+  # Ends the override after its duration and counts the remaining minutes down (published when they change)
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (!id(unsafe_override).state) return;
+          const uint32_t now = millis();
+          if ((int32_t) (now - id(unsafe_override_end_ms)) >= 0) {
+            ESP_LOGI("safety", "Unsafe inputs override ended after its duration");
+            id(unsafe_override).turn_off();
+            return;
+          }
+          const float left = roro_override_left_min(id(unsafe_override_end_ms), now);
+          if (id(unsafe_override_remaining).state != left) id(unsafe_override_remaining).publish_state(left);

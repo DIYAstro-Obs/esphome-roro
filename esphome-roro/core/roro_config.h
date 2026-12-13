@@ -59,3 +59,22 @@ constexpr bool roro_has_aux_drive_h2 = RORO_HAS_AUX_DRIVE_H2;
 inline uint32_t roro_ms(float seconds) {
   return (std::isnan(seconds) || seconds <= 0.0f) ? 0 : (uint32_t) (seconds * 1000.0f + 0.5f);
 }
+
+// Milliseconds of one minute of "Unsafe Override Duration". Only the simulation shortens it with a build flag, so
+// that a test does not wait minutes.
+#ifndef RORO_MINUTE_MS
+#define RORO_MINUTE_MS 60000
+#endif
+constexpr uint32_t roro_minute_ms = RORO_MINUTE_MS;
+
+// The duration of the unsafe inputs override (minutes of a number entity) in milliseconds, at least one minute.
+inline uint32_t roro_override_ms(float minutes) {
+  const uint32_t whole = (std::isnan(minutes) || minutes < 1.0f) ? 1 : (uint32_t) (minutes + 0.5f);
+  return whole * roro_minute_ms;
+}
+
+// Whole minutes until the override ends (rounded up: "1" until the last minute has passed).
+inline float roro_override_left_min(uint32_t end_ms, uint32_t now_ms) {
+  const int32_t left = (int32_t) (end_ms - now_ms);
+  return left <= 0 ? 0.0f : (float) (((uint32_t) left + roro_minute_ms - 1) / roro_minute_ms);
+}

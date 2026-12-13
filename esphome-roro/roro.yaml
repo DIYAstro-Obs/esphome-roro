@@ -66,6 +66,9 @@ packages:
     file: core/slots/cfg_unsafe_action${'' if [input_unsafe_1, input_unsafe_2, input_unsafe_3, input_unsafe_4] | reject('equalto', 'none') | list | length > 0 else '_off'}.yaml
   cfg_unknown_policy: !include
     file: core/slots/cfg_unknown_policy${'' if [input_unsafe_1, input_unsafe_2, input_unsafe_3, input_unsafe_4] | reject('equalto', 'none') | list | length > 0 else '_off'}.yaml
+  # the unsafe inputs are ignored for a time (a failed sensor); ends by itself and at every restart
+  unsafe_override: !include
+    file: core/slots/unsafe_override${'' if [input_unsafe_1, input_unsafe_2, input_unsafe_3, input_unsafe_4] | reject('equalto', 'none') | list | length > 0 else '_off'}.yaml
 
   # --- relay outputs -----------------------------------------------------------------------
   # one switch per relay and drive (the manual override in Home Assistant); the second drive of a half is "Aux"

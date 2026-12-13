@@ -111,6 +111,8 @@ flowchart TD
     ABORT_O(["ABORT\nalready open"])
     U1{"cfg_unsafe_action ==\nprevent_open oder\nprevent_and_close?"}
     U2{"any unsafe_input\n1..4 armed?\n(nicht verdrahtet: nie)"}
+    UO{"Unsafe Inputs\nOverride an?"}
+    LOG_UO(["weiter\nLog: Öffnen trotz Unsafe-Eingang"])
     ABORT_U(["ABORT\nalarm = ERROR: Unsafe Condition!\nstatus = vorheriger Status"])
     SG{"H1: Endschalter verdrahtet\nODER travel_time > 0?"}
     ABORT_SG(["ABORT\nalarm = ERROR: No Limit + No Travel Time!\nstatus = vorheriger Status"])
@@ -134,7 +136,10 @@ flowchart TD
     U1 -->|nein| SG
     U1 -->|ja| U2
     U2 -->|nein| SG
-    U2 -->|ja| ABORT_U
+    U2 -->|ja| UO
+    UO -->|ja| LOG_UO
+    LOG_UO --> SG
+    UO -->|nein| ABORT_U
     SG -->|nein| ABORT_SG
     SG -->|ja| SG2
     SG2 -->|nein| ABORT_SG2
@@ -458,6 +463,15 @@ stateDiagram-v2
 > `false` ("nicht scharf") statt "unbekannt"; ein Signal, das schon beim Booten aktiv ist, wird nach der Arm-Zeit scharf.
 > Ein nicht verdrahteter Eingang ist ein Platzhalter, der nie scharf wird.
 
+**Override** (`core/slots/unsafe_override.yaml`, nur mit mindestens einem verdrahteten Unsafe-Eingang): Solange der Schalter
+`Unsafe Inputs Override` an ist, übergehen STEP 1 (Öffnen) und der Watchdog die scharfen Eingänge; die Sensoren zeigen weiter
+den echten Zustand, E-STOP, Endschalter-Prüfungen und Mount Parked gelten weiter. Beim Einschalten wird das Ende gesetzt
+(`millis()` + `Unsafe Override Duration` in Minuten); ein Intervall von 1 s schaltet ihn danach aus und zählt
+`Unsafe Override Remaining` herunter (veröffentlicht nur bei einer Änderung). Eine geänderte Dauer gilt ab dem nächsten
+Einschalten. Nach einem Neustart ist er aus (`ALWAYS_OFF`). `Alarm Status` bleibt unberührt, weil Safety-Regeln auf
+„nicht `CLEAR`" sonst für die ganze Zeit unsafe melden würden. In der Simulation ist eine Minute eine Sekunde
+(Build-Flag `RORO_MINUTE_MS`).
+
 ---
 
 ## 10. Auto-Close Watchdog (5s Interval)
@@ -466,7 +480,7 @@ stateDiagram-v2
 flowchart TD
     TICK(["Alle 5 Sekunden"])
     A1{"cfg_unsafe_action ==\nauto_close ODER\nprevent_and_close?"}
-    A1B{"drive_fault (Endschalter nicht freigegeben,\nAuto-Close nicht angekommen),\nestop_locked oder limit_conflict?"}
+    A1B{"Unsafe Inputs Override an,\ndrive_fault (Endschalter nicht freigegeben,\nAuto-Close nicht angekommen),\nestop_locked oder limit_conflict?"}
     A2{"roof_moving == true ODER\nstatus = Pre-Check... / Warning...\n/ Opening... / Closing...?"}
     A3{"status?"}
     A4{"cfg_unknown_policy ==\ntreat_as_open?"}
