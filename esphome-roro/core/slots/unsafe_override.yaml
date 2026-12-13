@@ -6,7 +6,7 @@
 # neither blocks opening nor starts the automatic close. "Unsafe Input N" still shows the real state; the E-STOP, the
 # limit switch checks and the mount parked check are not affected. The switch ends by itself after
 # "Unsafe Override Duration" and is off after every restart of the controller, so a forgotten override cannot stay.
-# To ignore the inputs for good, set "Unsafe Condition Action" to `none`.
+# To ignore the inputs for good, set the three "Unsafe ..." selects to `allow`, `continue` and `nothing`.
 #
 # Only exists when at least one unsafe input is wired (stand-in: unsafe_override_off.yaml). "Alarm Status" is left
 # alone on purpose: safety rules on "Alarm Status is not CLEAR" would report unsafe for the whole override.

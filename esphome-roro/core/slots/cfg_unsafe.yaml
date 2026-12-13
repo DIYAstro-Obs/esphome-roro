@@ -1,0 +1,47 @@
+# =========================================================
+# SLOT: what an armed unsafe input does, one select per situation, shown in Home Assistant
+# Included with: nothing
+#
+# Only exists when at least one unsafe input is wired (stand-in: cfg_unsafe_off.yaml). The first option of each is
+# the default of a new device: a new controller only shows an armed unsafe input and does nothing else.
+#   Unsafe Before Opening   an open request (cover, wall button, astronomy software through the cover)
+#   Unsafe While Opening    an input arms while an opening sequence runs (pre-check, warning, travel)
+#   Unsafe While Open       the roof stands and is not closed
+# "While Opening" applies during the movement; after it the roof stands and "While Open" decides.
+# None of them applies while "Unsafe Inputs Override" is on.
+# =========================================================
+select:
+  - id: cfg_unsafe_before_opening
+    platform: template
+    name: "Unsafe Before Opening"
+    icon: "mdi:shield-lock-outline"
+    entity_category: config
+    options:
+      - "allow"     # the roof opens
+      - "prevent"   # the request is refused: "ERROR: Unsafe Condition!"
+    optimistic: true
+    restore_value: true
+
+  - id: cfg_unsafe_while_opening
+    platform: template
+    name: "Unsafe While Opening"
+    icon: "mdi:shield-sync-outline"
+    entity_category: config
+    options:
+      - "continue"  # the roof opens to the end
+      - "stop"      # the roof stops where it is: "ERROR: Unsafe Condition!"
+      - "close"     # the roof reverses and closes: "Auto-Close: Unsafe!"
+    optimistic: true
+    restore_value: true
+
+  - id: cfg_unsafe_while_open
+    platform: template
+    name: "Unsafe While Open"
+    icon: "mdi:shield-home-outline"
+    entity_category: config
+    options:
+      - "nothing"              # the roof stays as it is
+      - "close"                # closes a roof that is not CLOSED (open, half open, stopped, unknown after a boot)
+      - "close_if_fully_open"  # closes only a roof whose status is OPEN
+    optimistic: true
+    restore_value: true

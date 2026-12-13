@@ -62,10 +62,9 @@ packages:
     file: core/slots/cfg_switch${'' if input_mount_parked != 'none' else '_off'}.yaml
     vars: {id: cfg_require_parked_auto_close, name: "Require Mount Parked for Auto-Close", icon: "mdi:telescope"}
   # unsafe inputs (at least one wired)
-  cfg_unsafe_action: !include
-    file: core/slots/cfg_unsafe_action${'' if [input_unsafe_1, input_unsafe_2, input_unsafe_3, input_unsafe_4] | reject('equalto', 'none') | list | length > 0 else '_off'}.yaml
-  cfg_unknown_policy: !include
-    file: core/slots/cfg_unknown_policy${'' if [input_unsafe_1, input_unsafe_2, input_unsafe_3, input_unsafe_4] | reject('equalto', 'none') | list | length > 0 else '_off'}.yaml
+  # what an armed input does before opening, while opening and while the roof stands open
+  cfg_unsafe: !include
+    file: core/slots/cfg_unsafe${'' if [input_unsafe_1, input_unsafe_2, input_unsafe_3, input_unsafe_4] | reject('equalto', 'none') | list | length > 0 else '_off'}.yaml
   # the unsafe inputs are ignored for a time (a failed sensor); ends by itself and at every restart
   unsafe_override: !include
     file: core/slots/unsafe_override${'' if [input_unsafe_1, input_unsafe_2, input_unsafe_3, input_unsafe_4] | reject('equalto', 'none') | list | length > 0 else '_off'}.yaml

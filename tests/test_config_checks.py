@@ -261,7 +261,9 @@ def test_the_esp32_relay_board_example_has_the_entities_of_the_first_throw(tmp_p
         "Limit Close",
         "Unsafe Input 1",
         "Unsafe Input 2",
-        "Unsafe Condition Action",
+        "Unsafe Before Opening",
+        "Unsafe While Opening",
+        "Unsafe While Open",
     ):
         assert has_entity(output, name), name
     for name in ("Motor Open (Half 2)", "Unsafe Input 3", "E-Stop", "Mount Parked", "Auxiliary Switch 1", "Limit Open Aux"):
@@ -282,8 +284,9 @@ OPERATING_VALUES = [
     "Enable Warning Siren",
     "Require Mount Parked",
     "Require Mount Parked for Auto-Close",
-    "Unsafe Condition Action",
-    "Watchdog: Unknown State Policy",
+    "Unsafe Before Opening",
+    "Unsafe While Opening",
+    "Unsafe While Open",
     "Unsafe Override Duration",
 ]
 # the same values of a roof with one half: no suffix, no second half

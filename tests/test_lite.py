@@ -32,13 +32,14 @@ async def test_open_and_close(roro):
 
 async def test_a_new_device_does_nothing_on_unsafe_until_it_is_set(roro):
     await roro.use(LITE)  # a different build: a fresh device without stored settings
-    assert roro.value("select", "Unsafe Condition Action") == "none"
-    assert roro.value("select", "Watchdog: Unknown State Policy") == "treat_as_open"
+    assert roro.value("select", "Unsafe Before Opening") == "allow"
+    assert roro.value("select", "Unsafe While Opening") == "continue"
+    assert roro.value("select", "Unsafe While Open") == "nothing"
 
 
 @pytest.mark.parametrize("n", UNSAFE)
 async def test_an_unsafe_input_prevents_opening(roro, n):
-    await apply_profile(roro, LITE, unsafe_action="prevent_open")
+    await apply_profile(roro, LITE, before_opening="prevent")
 
     await roro.sim_input(wiring.UNSAFE_INPUT[n], True)
     await roro.wait_for("binary_sensor", f"Unsafe Input {n}", lambda v: v is True, 3, "armed")  # arm delay 0
@@ -51,7 +52,7 @@ async def test_an_unsafe_input_prevents_opening(roro, n):
 
 @pytest.mark.parametrize("n", UNSAFE)
 async def test_an_unsafe_input_closes_an_open_roof(roro, n):
-    await apply_profile(roro, LITE, unsafe_action="auto_close")
+    await apply_profile(roro, LITE, while_open="close")
 
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
@@ -63,7 +64,7 @@ async def test_an_unsafe_input_closes_an_open_roof(roro, n):
 
 
 async def test_an_unsafe_input_changes_nothing_while_the_action_is_none(roro):
-    await apply_profile(roro, LITE, unsafe_action="none")
+    await apply_profile(roro, LITE)
 
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)

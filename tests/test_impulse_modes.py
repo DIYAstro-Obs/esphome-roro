@@ -9,6 +9,7 @@ import time
 
 import pytest
 
+import wiring
 from profiles import Profile, apply_profile
 
 pytestmark = pytest.mark.slow
@@ -130,6 +131,23 @@ async def test_closing_while_the_roof_is_opening_reverses_it(roro, drive):
         # pulse (close); a toggle drive uses the same relay for both
         relays = {profile.open_relay(1), profile.close_relay(1)}
         assert sum(len(roro.pulses(f"Hardware Relay {n}", after=t0)) for n in relays) == 2
+
+
+@pytest.mark.parametrize("drive", IMPULSE_DRIVES)
+async def test_an_input_that_arms_while_opening_reverses_an_impulse_drive(roro, drive):
+    """"Unsafe While Opening: close" reverses like a close request: one stop pulse, one start pulse."""
+    profile = single(drive)
+    await apply_profile(roro, profile, while_opening="close")
+    await start_opening(roro, profile)
+    t0 = time.monotonic()
+
+    await roro.sim_input(wiring.RAIN_INPUT, True)
+    await roro.wait_status("CLOSED", timeout=25)
+    await roro.settle(0.3)
+    assert roro.position(1) == pytest.approx(0.0, abs=0.02)
+    assert roro.all_relays_off()
+    relays = {profile.open_relay(1), profile.close_relay(1)}
+    assert sum(len(roro.pulses(f"Hardware Relay {n}", after=t0)) for n in relays) == 2
 
 
 @pytest.mark.parametrize("drive", IMPULSE_DRIVES)

@@ -52,7 +52,7 @@ async def test_a_release_time_of_0_switches_the_check_off(roro):
 
 
 async def test_no_automatic_close_after_a_release_fault_until_a_person_starts_one(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+    await apply_profile(roro, SINGLE, while_open="close")
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=10)
     await roro.switch("Sim Stuck", True)
@@ -72,7 +72,7 @@ async def test_no_automatic_close_after_a_release_fault_until_a_person_starts_on
 async def test_no_automatic_close_after_one_that_did_not_reach_its_limit(roro):
     """An automatic close that ends with "Limit Not Reached" (jammed on the way, broken switch) is not started again
     every 5 s; a person can still close the roof."""
-    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+    await apply_profile(roro, SINGLE, while_open="close")
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=10)
     await roro.sim_input(wiring.RAIN_INPUT, True)  # rain: the watchdog closes the roof (it checks every 5 s)

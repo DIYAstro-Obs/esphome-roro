@@ -1,5 +1,6 @@
 """Safety and convenience functions: warning delay and siren, auxiliary switches, unsafe inputs (arming
-delay, cooldown, several channels, all actions, the override), mount parked check and the wall buttons.
+delay, cooldown, several channels, the three settings "Unsafe Before Opening", "Unsafe While Opening" and
+"Unsafe While Open", the manual motor switches, the override), mount parked check and the wall buttons.
 
 Simulated wiring of these tests (layout "full", see wiring.py): relay 6 = siren, relays 7 and 8 = auxiliary
 switches 1 and 2; input 4 = E-STOP, 5 = rain (unsafe 1), 6 = mount parked, 7 / 11 = wall button open / close,
@@ -10,7 +11,7 @@ import time
 import pytest
 
 import wiring
-from profiles import NOLIMITS, SINGLE, SPARSE, apply_profile
+from profiles import DUAL_SYNC, NOLIMITS, SINGLE, SPARSE, STAGGER, apply_profile
 
 pytestmark = pytest.mark.slow
 
@@ -223,7 +224,7 @@ async def test_signal_returning_during_the_cooldown_keeps_the_input_armed(roro):
 @pytest.mark.parametrize("channel", [1, 2, 3, 4])
 async def test_every_unsafe_channel_blocks_opening(roro, channel):
     input_n = wiring.UNSAFE_INPUT[channel]
-    await apply_profile(roro, SINGLE, unsafe_action="prevent_open")
+    await apply_profile(roro, SINGLE, before_opening="prevent")
     await roro.number(f"Unsafe {channel} Arm Delay", 0)
     await roro.number(f"Unsafe {channel} Cooldown", 0)
 
@@ -240,7 +241,7 @@ async def test_every_unsafe_channel_blocks_opening(roro, channel):
 
 
 async def test_the_unsafe_channels_arm_independently(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="none")
+    await apply_profile(roro, SINGLE)
     await roro.number("Unsafe 2 Arm Delay", 0)
     await roro.number("Unsafe 2 Cooldown", 0)
 
@@ -249,9 +250,9 @@ async def test_the_unsafe_channels_arm_independently(roro):
     assert roro.value("binary_sensor", "Unsafe Input 1") is False  # channel 1 is not affected
 
 
-# --- unsafe actions ---------------------------------------------------------------------------
-async def test_action_none_ignores_the_unsafe_input(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="none")
+# --- unsafe: before opening and while open ------------------------------------------------------
+async def test_the_defaults_ignore_the_unsafe_input(roro):
+    await apply_profile(roro, SINGLE)
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=25)
 
@@ -265,8 +266,8 @@ async def test_action_none_ignores_the_unsafe_input(roro):
     await roro.wait_status("CLOSED", timeout=25)  # and nothing stands in the way of a manual close
 
 
-async def test_action_none_does_not_prevent_opening(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="none")
+async def test_before_opening_allow_does_not_prevent_opening(roro):
+    await apply_profile(roro, SINGLE)
     await roro.sim_input(5, True)
     await roro.wait_for("binary_sensor", "Unsafe Input 1", lambda v: v is True, 3, "armed")
 
@@ -275,8 +276,8 @@ async def test_action_none_does_not_prevent_opening(roro):
     await roro.wait_status("OPEN", timeout=25)
 
 
-async def test_prevent_open_does_not_close_an_open_roof(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="prevent_open")
+async def test_before_opening_prevent_does_not_close_an_open_roof(roro):
+    await apply_profile(roro, SINGLE, before_opening="prevent")
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=25)
 
@@ -287,8 +288,8 @@ async def test_prevent_open_does_not_close_an_open_roof(roro):
     assert roro.all_relays_off()
 
 
-async def test_auto_close_does_not_prevent_opening_but_closes_afterwards(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+async def test_while_open_close_closes_the_roof_after_an_allowed_opening(roro):
+    await apply_profile(roro, SINGLE, while_open="close")
     await roro.sim_input(5, True)
     await roro.wait_for("binary_sensor", "Unsafe Input 1", lambda v: v is True, 3, "armed")
 
@@ -298,8 +299,8 @@ async def test_auto_close_does_not_prevent_opening_but_closes_afterwards(roro):
     assert "Auto-Close" in (roro.alarm() or "")
 
 
-async def test_prevent_and_close_does_both(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="prevent_and_close")
+async def test_prevent_and_close_do_both(roro):
+    await apply_profile(roro, SINGLE, before_opening="prevent", while_open="close")
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=25)
 
@@ -311,8 +312,8 @@ async def test_prevent_and_close_does_both(roro):
     assert roro.status() == "CLOSED"
 
 
-async def test_auto_close_does_not_run_for_an_already_closed_roof(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+async def test_while_open_close_does_not_run_for_a_closed_roof(roro):
+    await apply_profile(roro, SINGLE, while_open="close")
     await roro.sim_input(5, True)
 
     await roro.settle(12.0)  # two watchdog ticks
@@ -325,7 +326,7 @@ async def test_auto_close_does_not_run_for_an_already_closed_roof(roro):
 async def test_a_blocked_auto_close_leaves_the_status_alone(roro):
     """Without limit switches the status cannot heal itself: the watchdog must not leave it on a
     transient value when its close is refused (mount not parked)."""
-    await apply_profile(roro, NOLIMITS, unsafe_action="auto_close")
+    await apply_profile(roro, NOLIMITS, while_open="close")
     await roro.switch("Require Mount Parked", True)
     await roro.switch("Require Mount Parked for Auto-Close", True)  # so that the close is refused
     roro.cover_open()
@@ -341,7 +342,7 @@ async def test_a_blocked_auto_close_leaves_the_status_alone(roro):
 
 
 async def test_the_watchdog_does_not_disturb_a_running_movement(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+    await apply_profile(roro, SINGLE, while_open="close")
     await roro.number("Warning Delay", 6)  # a long sequence that spans a watchdog tick
     await roro.sim_input(5, True)
     await roro.wait_for("binary_sensor", "Unsafe Input 1", lambda v: v is True, 3, "armed")
@@ -350,6 +351,192 @@ async def test_the_watchdog_does_not_disturb_a_running_movement(roro):
     await roro.wait_status("OPEN", timeout=30)
 
     assert roro.first_on("Hardware Relay 1") is None  # no close was started during the opening
+
+
+async def test_while_open_close_reacts_as_soon_as_an_input_arms(roro):
+    """Not only at the next 5 s watchdog tick: the arming itself checks the open roof."""
+    await apply_profile(roro, SINGLE, while_open="close")
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=25)
+
+    t0 = time.monotonic()
+    await roro.sim_input(wiring.RAIN_INPUT, True)  # arm delay 0
+    await roro.wait_status("Closing...", timeout=6)
+    assert roro.when("text_sensor", "Observatory Status", "Closing...", after=t0) - t0 < 1.0
+
+
+# --- unsafe: while opening --------------------------------------------------------------------------
+async def start_opening(roro, settle=1.0):
+    roro.cover_open()
+    await roro.wait_for("switch", "Hardware Relay 0", lambda v: v is True, 10, "motor running")
+    await roro.settle(settle)  # the roof is on its way
+    assert 0.0 < roro.position(1) < 1.0
+
+
+async def test_while_opening_continue_opens_to_the_end(roro):
+    await apply_profile(roro, SINGLE)  # continue, and nothing while open
+    await start_opening(roro)
+
+    await roro.sim_input(wiring.RAIN_INPUT, True)
+    await roro.wait_status("OPEN", timeout=10)
+    await roro.settle(6.0)  # more than one watchdog tick
+    assert roro.status() == "OPEN"
+    assert roro.all_relays_off()
+
+
+async def test_while_opening_stop_stops_the_roof_where_it_is(roro):
+    await apply_profile(roro, SINGLE, while_opening="stop")
+    await start_opening(roro)
+
+    t0 = time.monotonic()
+    await roro.sim_input(wiring.RAIN_INPUT, True)
+    await roro.wait_alarm("ERROR: Unsafe Condition!", timeout=3)
+    await roro.wait_stopped()
+    assert roro.when("text_sensor", "Alarm Status", "ERROR: Unsafe Condition!", after=t0) - t0 < 1.0
+    await roro.settle(6.0)  # "Unsafe While Open: nothing": it stays
+    assert roro.all_relays_off()
+    assert 0.1 < roro.position(1) < 0.9
+    assert roro.status() in ("STOPPED", "INTERMEDIATE")
+
+
+async def test_while_opening_stop_then_while_open_close_closes_the_roof(roro):
+    """While Opening applies during the movement; after it the roof stands and While Open decides."""
+    await apply_profile(roro, SINGLE, while_opening="stop", while_open="close")
+    await start_opening(roro)
+
+    await roro.sim_input(wiring.RAIN_INPUT, True)
+    await roro.wait_alarm("ERROR: Unsafe Condition!", timeout=3)
+    await roro.wait_status("CLOSED", timeout=15)  # at the next watchdog tick
+    await roro.settle(0.3)
+    assert roro.position(1) == pytest.approx(0.0, abs=0.02)
+
+
+async def test_while_opening_close_reverses_the_roof(roro):
+    await apply_profile(roro, SINGLE, while_opening="close")
+    await start_opening(roro)
+
+    t0 = time.monotonic()
+    await roro.sim_input(wiring.RAIN_INPUT, True)
+    await roro.wait_status("CLOSED", timeout=10)
+    await roro.settle(0.3)
+    assert not roro.ever("text_sensor", "Observatory Status", "OPEN", after=t0)
+    assert roro.when("text_sensor", "Observatory Status", "Closing...", after=t0) - t0 < 1.5
+    assert roro.alarm() == "Auto-Close: Unsafe!"
+    assert roro.position(1) == pytest.approx(0.0, abs=0.02)
+    assert roro.all_relays_off()
+
+
+@pytest.mark.parametrize("action", ["stop", "close"])
+async def test_an_input_that_arms_during_the_warning_cancels_the_opening(roro, action):
+    """Before the motor runs, stop and close are the same: the closed roof stays closed."""
+    await apply_profile(roro, SINGLE, while_opening=action)
+    await roro.number("Warning Delay", 2)
+    t0 = time.monotonic()
+    roro.cover_open()
+    await roro.wait_status("Warning...", timeout=3)
+
+    await roro.sim_input(wiring.RAIN_INPUT, True)
+    await roro.wait_alarm("ERROR: Unsafe Condition!", timeout=3)
+    await roro.wait_status("CLOSED", timeout=3)
+    await roro.settle(3.0)  # the warning would be over by now
+    assert roro.first_on("Hardware Relay 0", after=t0) is None
+    assert roro.first_on("Hardware Relay 1", after=t0) is None
+    assert roro.cover_operation() == "IDLE"
+    assert roro.status() == "CLOSED"
+
+
+async def test_close_during_the_warning_closes_a_half_open_roof(roro):
+    await apply_profile(roro, SINGLE, while_opening="close")
+    await start_opening(roro)
+    roro.cover_stop()  # the roof stands halfway
+    await roro.wait_stopped()
+    await roro.number("Warning Delay", 2)
+    roro.cover_open()
+    await roro.wait_status("Warning...", timeout=3)
+
+    await roro.sim_input(wiring.RAIN_INPUT, True)
+    await roro.wait_status("CLOSED", timeout=15)
+    await roro.settle(0.3)
+    assert roro.position(1) == pytest.approx(0.0, abs=0.02)
+
+
+async def test_an_input_armed_before_the_opening_does_not_count_while_opening(roro):
+    """Only the arming counts: "Unsafe Before Opening: allow" let the roof open, so it does not turn back."""
+    await apply_profile(roro, SINGLE, while_opening="close")
+    await roro.sim_input(wiring.RAIN_INPUT, True)
+    await roro.wait_for("binary_sensor", "Unsafe Input 1", lambda v: v is True, 3, "armed")
+
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=10)
+
+
+async def test_while_opening_does_not_apply_to_a_closing_roof(roro):
+    await apply_profile(roro, SINGLE, while_opening="stop")
+    roro.cover_open()
+    await roro.wait_status("OPEN", timeout=10)
+    roro.cover_close()
+    await roro.wait_for("switch", "Hardware Relay 1", lambda v: v is True, 10, "closing")
+    await roro.settle(1.0)
+
+    await roro.sim_input(wiring.RAIN_INPUT, True)
+    await roro.wait_status("CLOSED", timeout=10)
+    assert roro.alarm() == "CLEAR"
+
+
+async def test_while_opening_does_nothing_while_the_override_is_on(roro):
+    await apply_profile(roro, SINGLE, while_opening="close")
+    await roro.switch("Unsafe Inputs Override", True)
+    await start_opening(roro)
+
+    await roro.sim_input(wiring.RAIN_INPUT, True)
+    await roro.wait_status("OPEN", timeout=10)
+    assert roro.alarm() == "CLEAR"
+
+
+@pytest.mark.parametrize("profile", [DUAL_SYNC, STAGGER], ids=lambda p: p.id)
+async def test_while_opening_close_reverses_both_halves(roro, profile):
+    await apply_profile(roro, profile, while_opening="close")
+    await start_opening(roro)
+
+    await roro.sim_input(wiring.RAIN_INPUT, True)
+    await roro.wait_status("CLOSED", timeout=15)
+    await roro.settle(0.3)
+    assert roro.position(1) == pytest.approx(0.0, abs=0.02)
+    assert roro.position(2) == pytest.approx(0.0, abs=0.02)
+    assert roro.all_relays_off()
+
+
+async def test_while_opening_close_during_the_stagger_delay_keeps_half_2_closed(roro):
+    await apply_profile(roro, STAGGER, while_opening="close")
+    await roro.number("Stagger Delay (2nd Half)", 3)
+    t0 = time.monotonic()
+    await start_opening(roro)  # half 1 runs, half 2 waits for the stagger delay
+
+    await roro.sim_input(wiring.RAIN_INPUT, True)
+    await roro.wait_status("CLOSED", timeout=15)
+    await roro.settle(3.5)  # the stagger delay would be over by now
+    assert roro.first_on(f"Hardware Relay {STAGGER.open_relay(2)}", after=t0) is None
+    assert roro.position(1) == pytest.approx(0.0, abs=0.02)
+    assert roro.position(2) == pytest.approx(0.0, abs=0.02)
+
+
+# --- unsafe: the manual motor switches ----------------------------------------------------------------
+async def test_an_armed_input_leaves_a_manual_motor_switch_alone(roro):
+    """The manual switches bypass the unsafe inputs (an emergency override); once off, While Open decides."""
+    await apply_profile(roro, SINGLE, while_opening="close", while_open="close")
+    await roro.switch("Motor Open", True)
+    await roro.settle(1.0)  # the roof has left the close limit
+    await roro.switch("Sim Stuck", True)  # the roof stays half open while the switch is on
+
+    await roro.sim_input(wiring.RAIN_INPUT, True)
+    await roro.wait_for("binary_sensor", "Unsafe Input 1", lambda v: v is True, 3, "armed")
+    await roro.settle(6.0)  # more than one watchdog tick
+    assert roro.value("switch", "Motor Open") is True
+    assert roro.first_on("Hardware Relay 1") is None
+
+    await roro.switch("Motor Open", False)
+    await roro.switch("Sim Stuck", False)
+    await roro.wait_status("CLOSED", timeout=15)  # at the next watchdog tick
 
 
 # --- unsafe inputs override (a failed sensor) ---------------------------------------------------
@@ -368,9 +555,9 @@ async def test_the_override_is_off_and_nothing_remains_from_the_start(roro):
     assert roro.value("number", "Unsafe Override Duration") == 120
 
 
-@pytest.mark.parametrize("action", ["prevent_open", "prevent_and_close"])
-async def test_the_override_opens_the_roof_although_an_unsafe_input_is_armed(roro, action):
-    await apply_profile(roro, SINGLE, unsafe_action=action)
+@pytest.mark.parametrize("while_open", ["nothing", "close"])
+async def test_the_override_opens_the_roof_although_an_unsafe_input_is_armed(roro, while_open):
+    await apply_profile(roro, SINGLE, before_opening="prevent", while_opening="close", while_open=while_open)
     await rain_armed(roro)
 
     await roro.switch(OVERRIDE, True)
@@ -384,7 +571,7 @@ async def test_the_override_opens_the_roof_although_an_unsafe_input_is_armed(ror
 
 
 async def test_after_the_override_the_watchdog_closes_the_roof_in_the_rain_again(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="prevent_and_close")
+    await apply_profile(roro, SINGLE, before_opening="prevent", while_open="close")
     await roro.number("Unsafe Override Duration", 8)
     await rain_armed(roro)
 
@@ -436,7 +623,7 @@ async def test_a_restart_ends_the_override_and_keeps_the_duration(roro):
 
 
 async def test_the_estop_still_locks_while_the_override_is_on(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="prevent_open")
+    await apply_profile(roro, SINGLE, before_opening="prevent")
     await roro.switch(OVERRIDE, True)
 
     await roro.sim_input(wiring.ESTOP_INPUT, True)
@@ -486,7 +673,7 @@ async def test_an_unwired_mount_input_counts_as_parked(roro):
 async def test_rain_closes_the_roof_over_an_unparked_mount_by_default(roro):
     """Weather protection comes first: the automatic close ignores 'Require Mount Parked' unless
     'Require Mount Parked for Auto-Close' is on. The alarm says that the mount was not parked."""
-    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+    await apply_profile(roro, SINGLE, while_open="close")
     await roro.switch("Require Mount Parked", True)
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=25)
@@ -500,7 +687,7 @@ async def test_rain_closes_the_roof_over_an_unparked_mount_by_default(roro):
 
 
 async def test_the_parked_check_can_also_apply_to_the_automatic_close(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+    await apply_profile(roro, SINGLE, while_open="close")
     await roro.switch("Require Mount Parked", True)
     await roro.switch("Require Mount Parked for Auto-Close", True)
     roro.cover_open()

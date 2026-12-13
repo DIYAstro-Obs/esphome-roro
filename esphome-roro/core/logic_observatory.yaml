@@ -297,8 +297,8 @@ script:
 
       # ====================================================
       # STEP 1: CHECK BEFORE THE MOVEMENT (the only step that differs by direction)
-      # Open: UNSAFE CONDITION CHECK (prevent_open)
-      #   cfg_unsafe_action = "none" -> skip (no prevention).
+      # Open: UNSAFE CONDITION CHECK ("Unsafe Before Opening")
+      #   allow -> skip (no prevention). An input that arms later is handled by unsafe_armed ("Unsafe While Opening").
       #   Unsafe input not wired -> its unsafe_input_N stand-in is always false -> passes.
       #   "Unsafe Inputs Override" on -> passes (a failed sensor; it ends by itself).
       #   Rain, wind, etc. are handled via unsafe inputs — not hardcoded.
@@ -312,8 +312,7 @@ script:
       - lambda: 'id(set_roof_state).execute(RS_PRECHECK);'
       - lambda: |-
           if (dir > 0) {
-            std::string action = id(cfg_unsafe_action).current_option();
-            if (action == "prevent_open" || action == "prevent_and_close") {
+            if (id(cfg_unsafe_before_opening).current_option() == "prevent") {
               bool any_unsafe = id(unsafe_input_1).state || id(unsafe_input_2).state
                              || id(unsafe_input_3).state || id(unsafe_input_4).state;
               if (any_unsafe && id(unsafe_override).state) {
@@ -614,17 +613,18 @@ script:
           id(logical_power_h2).turn_off();
           if (!id(estop_locked)) id(alarm_observatory).publish_state("ERROR: " + switch_name + " Changed While Idle!");
 
-# --- 4. AUTO-CLOSE WATCHDOG ---
-# Checks every 5s if the roof is open while an unsafe condition is active.
-# Only acts if cfg_unsafe_action includes "auto_close", and not while "Unsafe Inputs Override" is on.
-# Unsafe arming delays (10s+) ensure no false triggers on startup.
-interval:
-  - interval: 5s
+  # -------------------------------------------------------
+  # UNSAFE WHILE OPEN: the roof stands and an unsafe input is armed ("Unsafe While Open")
+  # Run by the 5 s watchdog (section 4) and at once when an input arms (unsafe_armed).
+  #   nothing              -> the roof stays as it is
+  #   close                -> closes a roof that is not CLOSED (OPEN, INTERMEDIATE, STOPPED, an error, unknown)
+  #   close_if_fully_open  -> closes only a roof whose status is OPEN
+  # -------------------------------------------------------
+  - id: unsafe_while_open
     then:
       - lambda: |-
-          // Only act if auto-close action is configured
-          std::string action = id(cfg_unsafe_action).current_option();
-          if (action != "auto_close" && action != "prevent_and_close") return;
+          const std::string action = id(cfg_unsafe_while_open).current_option();
+          if (action == "nothing") return;
 
           // The unsafe inputs are overridden for a time (a failed sensor): they do not close the roof.
           if (id(unsafe_override).state) return;
@@ -636,37 +636,97 @@ interval:
           // The E-STOP lock and a limit conflict refuse every movement: no request every 5 s.
           if (id(estop_locked) || id(limit_conflict) != 0) return;
 
-          // Don't interfere with a running sequence. roof_moving only covers the travel itself;
-          // a sequence is also active in its pre-check and warning phase.
-          if (id(roof_moving)) return;
-          int st = id(roof_state);
+          // A running sequence is not the standing roof ("Unsafe While Opening" decides for an opening one).
+          // roof_moving only covers the travel itself; a sequence is also active in its pre-check and warning phase.
+          if (id(roof_moving) || id(sequence_move).is_running()) return;
+          const int st = id(roof_state);
           if (roro_state_is_sequence(st)) return;
 
-          // Evaluate if roof should be closed according to policy
-          std::string policy = id(cfg_unknown_policy).current_option();
-          bool should_close = false;
+          // A manual motor switch bypasses the unsafe inputs (an emergency override, README): the roof is checked
+          // again once it is off.
+          if (id(motor_relay_open).state || id(motor_relay_close).state || id(motor_relay_open_aux).state ||
+              id(motor_relay_close_aux).state || id(motor_relay_open_2).state || id(motor_relay_close_2).state ||
+              id(motor_relay_open_aux_2).state || id(motor_relay_close_aux_2).state)
+            return;
 
-          if (st == RS_OPEN) {
-            should_close = true;
-          } else if (st != RS_CLOSED) {
-            // State is "" (Unknown after boot), "STOPPED", or "ERROR: ..."
-            if (policy == "treat_as_open") {
-              should_close = true;
-            }
-          }
+          if (st == RS_CLOSED) return;
+          if (st != RS_OPEN && action != "close") return;  // close_if_fully_open: only a fully open roof
 
-          if (!should_close) return;
-
-          // Check if any unsafe input is currently armed
-          bool any_unsafe = id(unsafe_input_1).state || id(unsafe_input_2).state
-                         || id(unsafe_input_3).state || id(unsafe_input_4).state;
+          const bool any_unsafe = id(unsafe_input_1).state || id(unsafe_input_2).state
+                               || id(unsafe_input_3).state || id(unsafe_input_4).state;
           if (!any_unsafe) return;
 
-          // All conditions met: trigger auto-close
-          ESP_LOGW("watchdog", "Unsafe condition detected while OPEN — triggering auto-close");
+          ESP_LOGW("watchdog", "Unsafe condition while the roof is not closed: closing it");
           // The close sequence publishes its own statuses and starts with the alarm "Auto-Close: Unsafe!" (an
           // error of an aborted sequence, e.g. mount not parked, replaces it).
           id(request_move).execute(-1, true);
+
+  # -------------------------------------------------------
+  # UNSAFE ARMED: an unsafe input became armed (slots/unsafe.yaml, after its arming delay)
+  # While an opening sequence runs (pre-check, warning, travel), "Unsafe While Opening" decides:
+  #   continue -> the roof opens to the end ("Unsafe While Open" decides once it stands)
+  #   stop     -> the roof stops where it is, alarm "ERROR: Unsafe Condition!"
+  #   close    -> the roof reverses and closes (an automatic close: "Auto-Close: Unsafe!")
+  # Before the motors run (pre-check, warning) stop and close cancel the opening: the roof stays where it was, and
+  # close closes it if it was not closed. Only the arming counts, not an input that was armed already when the
+  # opening started ("Unsafe Before Opening: allow" let it open). Otherwise "Unsafe While Open" is checked at once.
+  # Nothing of this while "Unsafe Inputs Override" is on.
+  # -------------------------------------------------------
+  - id: unsafe_armed
+    then:
+      - lambda: |-
+          if (id(unsafe_override).state) return;
+          if (!(id(sequence_move).is_running() && id(seq_dir) > 0)) {
+            id(unsafe_while_open).execute();
+            return;
+          }
+          const std::string action = id(cfg_unsafe_while_opening).current_option();
+          if (action == "continue") {
+            ESP_LOGW("safety", "Unsafe input armed while opening: the roof opens on (Unsafe While Opening: continue)");
+            return;
+          }
+          if (id(roof_moving)) {
+            if (action == "stop") {
+              ESP_LOGW("safety", "Unsafe input armed while opening: stop");
+              id(stop_all_motors).execute();
+              id(alarm_observatory).publish_state("ERROR: Unsafe Condition!");
+            } else {
+              ESP_LOGW("safety", "Unsafe input armed while opening: close");
+              id(request_move).execute(-1, true);
+            }
+            return;
+          }
+          // the motors have not started yet (pre-check, warning)
+          int before = id(roof_state);
+          if (before == RS_PRECHECK || before == RS_WARNING) before = id(state_before_check);
+          if (roro_state_is_sequence(before)) before = RS_STOPPED;  // a closing sequence was just replaced
+          ESP_LOGW("safety", "Unsafe input armed before the motors started: the opening is cancelled");
+          id(unsafe_cancel_opening).execute(before);
+          if (action == "close" && before != RS_CLOSED) id(request_move).execute(-1, true);
+
+  # The opening sequence stops before its motors ran (unsafe_armed): the roof keeps the state it had.
+  - id: unsafe_cancel_opening
+    parameters:
+      state: int
+    then:
+      - script.stop: sequence_move
+      - script.stop: sequence_warning_siren
+      - switch.turn_off: logical_siren
+      - lambda: |-
+          id(roof_moving) = false;
+          id(set_roof_state).execute(state);
+          id(alarm_observatory).publish_state("ERROR: Unsafe Condition!");
+      - cover.template.publish:
+          id: cover_observatory_roof
+          current_operation: IDLE
+
+# --- 4. AUTO-CLOSE WATCHDOG ---
+# Every 5 s (and at once when an input arms: unsafe_armed) unsafe_while_open checks whether the standing roof has to
+# close ("Unsafe While Open").
+interval:
+  - interval: 5s
+    then:
+      - script.execute: unsafe_while_open
 
   # Last motor activity, for the idle check of limits_changed, and per direction for the drift warning (cover)
   - interval: 250ms

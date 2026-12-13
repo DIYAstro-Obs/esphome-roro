@@ -4,7 +4,7 @@
 #
 # "Unsafe Input N" is the ARMED state: the input has to stay active for the arming delay before it counts,
 # and it stays armed for the cooldown after the input went inactive. Both are operating values in
-# Home Assistant ("Unsafe N Arm Delay", "Unsafe N Cooldown").
+# Home Assistant ("Unsafe N Arm Delay", "Unsafe N Cooldown"). What an armed input does: slots/cfg_unsafe.yaml.
 # =========================================================
 number:
   - platform: template
@@ -45,6 +45,9 @@ binary_sensor:
       - lambda: 'return ${"!" if (pin | int) in nc_inputs else ""}x;'
       - delayed_on: !lambda 'return roro_ms(id(cfg_unsafe_${n}_arm_delay).state);'
       - delayed_off: !lambda 'return roro_ms(id(cfg_unsafe_${n}_cooldown).state);'
+    # armed: "Unsafe While Opening" for a running opening, otherwise "Unsafe While Open" at once (logic_observatory.yaml)
+    on_press:
+      - script.execute: unsafe_armed
 
 esphome:
   on_boot:

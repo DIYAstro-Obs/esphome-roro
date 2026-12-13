@@ -14,8 +14,9 @@
 # series into the motor supply, so that the motor stops even when the software does not. There is no E-STOP input:
 # treat this as a bench setup until you have added an external emergency stop.
 #
-# Auto-Close: after the first start "Unsafe Condition Action" in Home Assistant is `none` (an unsafe input only shows).
-# Set it to `auto_close` or `prevent_and_close` to close the roof on its own.
+# Auto-Close: after the first start an unsafe input only shows in Home Assistant ("Unsafe Before Opening" `allow`,
+# "Unsafe While Opening" `continue`, "Unsafe While Open" `nothing`). For a rain sensor set them to `prevent`, `close`
+# and `close`.
 # =========================================================
 name: ha-roro-controller
 log_level: INFO

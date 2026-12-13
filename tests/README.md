@@ -48,7 +48,7 @@ The simulation uses port 6053, run only one pytest process at a time. The first 
 | `roro.py` | Test client: process start/restart, entity access, waiting, relay interlock check |
 | `profiles.py` | Installation profiles: roof mode, drive, limit logic and wiring select the compiled build (`Profile.build`, listed in `BUILDS`); only the operating values (timings, ...) are applied through the entities |
 | `test_roof_motion.py` | Regular behaviour: open/close, stagger, stop, E-STOP, unsafe, auto-close, wall button, manual switches (interlock, power relay, stop at the limit), drift warning, pause when the roof reverses |
-| `test_functions.py` | Warning delay and siren, aux switches, unsafe inputs (arming, cooldown, channels, all actions), mount parked, wall buttons |
+| `test_functions.py` | Warning delay and siren, aux switches, unsafe inputs (arming, cooldown, channels, before opening / while opening / while open, manual motor switches, override), mount parked, wall buttons |
 | `test_limits.py` | Limit logic (primary/aux/or/and), dead primary switch, NC limit switches, no limit switches, a jammed half |
 | `test_impulse_modes.py` | Impulse drives (pulse length, power relay order, toggle vs. pair, jam, reversing, stop) |
 | `test_aux_drives.py` | Two drives per half (aux relays): both run together, Stop stops both, each has its own manual switch and interlock and stops at its own limit switch |
@@ -116,5 +116,9 @@ Resolved:
 * An impulse drive that keeps running after its pulse was not stopped by `Stop` or the E-STOP; a toggle drive
   could not reverse an opening roof. Both are handled by the stop pulse (`impulse_stop_h1/h2`).
 * The watchdog interfered with a running sequence in its pre-check and warning phase (visible with the default
-  policy `treat_as_open`), left the status on `CLOSING` when its close was refused and lost its own alarm
-  `Auto-Close: Unsafe!`. The unsafe sensors started as "unknown" instead of "off".
+  policy `treat_as_open`, today `Unsafe While Open: close`), left the status on `CLOSING` when its close was refused
+  and lost its own alarm `Auto-Close: Unsafe!`. The unsafe sensors started as "unknown" instead of "off".
+* An unsafe input that armed while the roof opened did not stop it: the roof opened to the end and the watchdog
+  closed it up to 5 s later (found on the A8 test rig). `Unsafe While Opening` (`stop`, `close`) now acts at once,
+  also in the warning phase; the watchdog also closed a roof that a manual `Motor Open` switch moved, although the
+  manual switches bypass the unsafe inputs.

@@ -14,7 +14,7 @@ Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
 - Configurable limit switches per half (primary, aux, or/and logic)
 - NC/NO input polarity per input
 - 4 unsafe inputs with arming delay and cooldown (rain, wind, power failure, etc.), and a timed override for a failed sensor
-- Auto-close watchdog when unsafe condition detected
+- Unsafe inputs (rain, wind, ...) with one setting per situation: before opening, while opening, while open
 - E-STOP (latching, with reset button) and wall buttons
 - Roof status follows the limit switches, also after a reboot
 - ASCOM Alpaca for N.I.N.A. and others through Home Assistant (roof as Dome, see "ASCOM Alpaca")
@@ -38,7 +38,7 @@ esphome-roro/
   core/
     boot.yaml                   # Device name, compile-time constants (build flags), boot actions
     slots/                      # One file per wired relay / input (motor, limit switch, E-STOP, unsafe input, ...) and per operating value (cfg_*.yaml)
-    logic_observatory.yaml      # Roof control sequences, watchdog and cover entity
+    logic_observatory.yaml      # Roof control sequences, unsafe handling, watchdog and cover entity
     drive_relay.yaml            # Drive module: motor relays (drive: relay)
     drive_impulse.yaml          # Drive module: impulse / garage door drive (drive: impulse)
     roro_state.h, roro_config.h, roro_limits.h   # C++ helpers (roof state enum, constants, limit logic)
@@ -74,11 +74,23 @@ flowchart TD
     WALL_OPEN([Wall Button Open]) --> SEQ_OPEN
     WALL_CLOSE([Wall Button Close]) --> SEQ_CLOSE
     ESTOP([E-STOP Button]) --> STOP
-    WATCHDOG -->|status=OPEN\nunsafe aktiv\nauto_close konfiguriert| SEQ_CLOSE
+    WATCHDOG -->|Dach nicht CLOSED\nunsafe aktiv\nUnsafe While Open = close| SEQ_CLOSE
+    ARMED([Unsafe-Eingang wird scharf]) --> ARMED_Q
+    ARMED_Q -->|Öffnen läuft| WHILE_OPENING
+    ARMED_Q -->|sonst: sofort| WATCHDOG
 
     %% ── Watchdog ─────────────────────────────────────────────
-    subgraph WATCHDOG_BOX["Watchdog (alle 5s)"]
-        WATCHDOG{{"cfg_unsafe_action\n= auto_close?\n(nicht bei Override)"}}
+    subgraph WATCHDOG_BOX["Watchdog (alle 5s und beim Scharfwerden)"]
+        WATCHDOG{{"Unsafe While Open\n= close / close_if_fully_open?\n(nicht bei Override,\nnicht bei Handschalter)"}}
+    end
+
+    %% ── Unsafe While Opening ─────────────────────────────────
+    subgraph WHILE_OPENING_BOX["Unsafe While Opening (nicht bei Override)"]
+        ARMED_Q{"Öffnen-Sequenz\nläuft?"}
+        WHILE_OPENING{"continue / stop / close"}
+        WHILE_OPENING -->|stop| STOP
+        WHILE_OPENING -->|close| SEQ_CLOSE
+        WHILE_OPENING -->|continue| O6
     end
 
     %% ── Stop All Motors ──────────────────────────────────────
@@ -87,7 +99,7 @@ flowchart TD
     %% ── OPEN Sequence ────────────────────────────────────────
     subgraph SEQ_OPEN["sequence_move (open)"]
         O1["STEP 1: Pre-Check\nStatus → Pre-Check..."]
-        O1 --> O1A{"cfg_unsafe_action\n= prevent_open/both\nUND unsafe aktiv\nUND kein Override?"}
+        O1 --> O1A{"Unsafe Before Opening\n= prevent\nUND unsafe aktiv\nUND kein Override?"}
         O1A -->|ja| O_ERR1["Alarm → ERROR: Unsafe Condition!\nStatus → wie vor dem Pre-Check"]:::error
         O1A -->|nein| O2
 
@@ -175,7 +187,7 @@ The device reports the roof through the cover `Observatory Roof` and two text se
 | `STOPPED` | Transient after a stop, E-STOP or error; the controller turns it into `INTERMEDIATE` or, on a limit switch, into `OPEN` / `CLOSED`. |
 
 - **With limit switches the status follows the hardware**, also after a reboot, after a stop at the end of the travel, after an aborted sequence or when the roof was moved by hand. The buttons `Override: Mark Roof as OPEN/CLOSED` therefore only exist without a limit switch for their direction (see "Operating without Limit Switches").
-- **An aborted sequence gives the previous status back.** The reason is in `Alarm Status`: `ERROR: Unsafe Condition!`, `ERROR: Mount Not Parked!`, `ERROR: No Limit + No Travel Time!`, `E-STOP ACTIVE`; a limit that is not reached in time gives `ERROR: Limit Not Reached!`. `Auto-Close: Unsafe!` marks an automatic close (the watchdog does not interfere with a running sequence, including its pre-check and warning phase; a close it starts shows the normal sequence statuses), `WARNING: Roof drifted from ... limit!` a roof that left a limit switch while idle (not while a manual `Motor ...` switch moves it away and not in the 3 s after a motor relay of the other direction was on; a limit that is lost right after the roof arrived at it, e.g. because it springs back or the switch is loose, is reported). An automatic close that ends with `ERROR: Limit Not Reached!` is not tried again until a person starts a movement (as after a limit switch that did not release, see "Limit Switch Monitoring").
+- **An aborted sequence gives the previous status back.** The reason is in `Alarm Status`: `ERROR: Unsafe Condition!`, `ERROR: Mount Not Parked!`, `ERROR: No Limit + No Travel Time!`, `E-STOP ACTIVE`; a limit that is not reached in time gives `ERROR: Limit Not Reached!`. `Auto-Close: Unsafe!` marks an automatic close (`Unsafe While Open`, or `Unsafe While Opening: close`; the watchdog of `Unsafe While Open` does not interfere with a running sequence, including its pre-check and warning phase, and a close it starts shows the normal sequence statuses), `WARNING: Roof drifted from ... limit!` a roof that left a limit switch while idle (not while a manual `Motor ...` switch moves it away and not in the 3 s after a motor relay of the other direction was on; a limit that is lost right after the roof arrived at it, e.g. because it springs back or the switch is loose, is reported). An automatic close that ends with `ERROR: Limit Not Reached!` is not tried again until a person starts a movement (as after a limit switch that did not release, see "Limit Switch Monitoring").
 - **A request that starts clears the alarm** (`CLEAR`; an automatic close sets `Auto-Close: Unsafe!`). A request that the E-STOP lock or an open and a close switch at once refuse only sets its reason, without a `CLEAR` in between; the watchdog does not even try while they last.
 - **After a boot the alarm is `CLEAR`**, about one second after the inputs report their first states. An E-STOP that is active at boot shows `E-STOP ACTIVE`, an open and a close switch that are on at once their conflict, both without a `CLEAR` before. An alarm from before the reboot is not kept.
 - **The limit switch monitoring** (see "Limit Switch Monitoring") names the switch: `ERROR: Limit Close Not Released!` (with two halves or two drives e.g. `ERROR: Limit Close Aux (Half 1) Not Released!`), `ERROR: Limit Open and Close Active!` and, with a relay drive, `ERROR: Limit Close Changed While Idle!`. An error alarm is not replaced by the drift warning.
@@ -183,7 +195,7 @@ The device reports the roof through the cover `Observatory Roof` and two text se
 
 ### Manual override
 
-The switches `Motor Open` and `Motor Close` (for a dual roof `Motor Open (Half 1)`, `Motor Close (Half 1)` and `... (Half 2)`) are visible in Home Assistant as a manual emergency override, for example when the cover entity hangs. They drive the motor relays directly: **they bypass travel time, unsafe checks and the E-STOP lock, and the motor runs until you switch it off or its limit switch reports the end.** A switch switches itself off when the limit switch of its direction goes from free to reached while it runs. A limit switch that already reports the end when you switch on (e.g. a stuck one) does not stop it: then the motor runs until you switch it off, as without limit switches. The two directions of one drive are interlocked: switching one on first switches the opposite off and waits 300 ms for the relay to drop out. With a power relay (`relay_power_h1 / h2`, e.g. a main contactor) the switch first switches the power relay of its half on and the motor relay follows after `Power Relay Delay`, like a sequence; Stop or the E-STOP during that delay cancel the start. The power relay goes off the same delay after the last motor switch of the half (a power relay that both halves share: of both halves). A switch shows on once its motor relay is on. The switches are always off after a reboot.
+The switches `Motor Open` and `Motor Close` (for a dual roof `Motor Open (Half 1)`, `Motor Close (Half 1)` and `... (Half 2)`) are visible in Home Assistant as a manual emergency override, for example when the cover entity hangs. They drive the motor relays directly: **they bypass travel time, unsafe checks and the E-STOP lock, and the motor runs until you switch it off or its limit switch reports the end.** An unsafe input that arms meanwhile does not stop them; once they are off, `Unsafe While Open` decides. A switch switches itself off when the limit switch of its direction goes from free to reached while it runs. A limit switch that already reports the end when you switch on (e.g. a stuck one) does not stop it: then the motor runs until you switch it off, as without limit switches. The two directions of one drive are interlocked: switching one on first switches the opposite off and waits 300 ms for the relay to drop out. With a power relay (`relay_power_h1 / h2`, e.g. a main contactor) the switch first switches the power relay of its half on and the motor relay follows after `Power Relay Delay`, like a sequence; Stop or the E-STOP during that delay cancel the start. The power relay goes off the same delay after the last motor switch of the half (a power relay that both halves share: of both halves). A switch shows on once its motor relay is on. The switches are always off after a reboot.
 
 A half with a second drive (aux relays, see "Wiring") has the switches `Motor Open Aux` and `Motor Close Aux` as well. Each switch moves only its own drive, for example to adjust one side of a half; the sequences, Stop and the E-STOP always switch both drives of a half together. A switch of the first drive stops at the primary limit switch, one of the second drive at the aux limit switch. Wire the limit switches of each drive into its own relay coils as well (end stop in hardware), because a manual switch started on a limit switch that already reports the end does not stop at it.
 
@@ -304,7 +316,7 @@ Set `Limit Release Time` above the time your drive needs to leave its limit swit
 > [!WARNING]
 > **Operating without Limit Switches**
 > It is technically possible to operate the roof without any limit switches (e.g. for garage door motors with internal mechanical limits). However, doing this is **highly discouraged for an autonomous observatory**.
-> Without physical limit switches, the controller will be completely blind regarding the true position of the roof. Furthermore, after a power outage, the controller is unable to restore the "OPEN" state (the status becomes `INTERMEDIATE`). With the default `cfg_unknown_policy = treat_as_open` the Auto-Close Watchdog still closes the roof during rain or other unsafe conditions; with `ignore` it would **not**. With limit switches the status is derived from them again after a reboot.
+> Without physical limit switches, the controller will be completely blind regarding the true position of the roof. Furthermore, after a power outage, the controller is unable to restore the "OPEN" state (the status becomes `INTERMEDIATE`). With `Unsafe While Open: close` the roof is still closed during rain or other unsafe conditions; with `close_if_fully_open` it would **not**. With limit switches the status is derived from them again after a reboot.
 
 ---
 
@@ -312,7 +324,7 @@ Set `Limit Release Time` above the time your drive needs to leave its limit swit
 
 Defaults apply to a freshly flashed device; every value you change is stored and survives a reboot.
 
-**A value only exists in Home Assistant when the installation needs it:** the travel times of half 1 and the warning delay are always there; the values of half 2 need `roof_mode` `dual_sync` or `dual_stagger`, the stagger delay `dual_stagger`, the impulse durations `drive: impulse`, the power relay delay a wired `relay_power_h1 / h2`, the limit release time a wired limit switch, the siren switch `relay_siren`, the two mount parked switches `input_mount_parked`, `Unsafe Condition Action`, the unknown state policy and the unsafe inputs override at least one `input_unsafe_N`, and `Reset E-STOP Lockout` `input_estop`. The logic uses a fixed internal value (the default below) for a value that is not shown. With one roof half the entities of the half have no suffix (`Travel Time Open`, `Motor Open`, `Limit Open`, `Impulse Duration`); with two halves they are `... (Half 1)` and `... (Half 2)`.
+**A value only exists in Home Assistant when the installation needs it:** the travel times of half 1 and the warning delay are always there; the values of half 2 need `roof_mode` `dual_sync` or `dual_stagger`, the stagger delay `dual_stagger`, the impulse durations `drive: impulse`, the power relay delay a wired `relay_power_h1 / h2`, the limit release time a wired limit switch, the siren switch `relay_siren`, the two mount parked switches `input_mount_parked`, the three `Unsafe ...` selects and the unsafe inputs override at least one `input_unsafe_N`, and `Reset E-STOP Lockout` `input_estop`. The logic uses a fixed internal value (the default below) for a value that is not shown. With one roof half the entities of the half have no suffix (`Travel Time Open`, `Motor Open`, `Limit Open`, `Impulse Duration`); with two halves they are `... (Half 1)` and `... (Half 2)`.
 
 | Setting | Range | Default | Description |
 |---------|-------|---------|-------------|
@@ -340,16 +352,21 @@ Up to 4 unsafe condition inputs (e.g. rain, wind, power failure), wired with `in
 | `Unsafe N Arm Delay` (`cfg_unsafe_N_arm_delay`) | Input must be active continuously for this many seconds before it is considered armed (0–300 s, default 10 s) |
 | `Unsafe N Cooldown` (`cfg_unsafe_N_cooldown`) | After the input goes inactive, it stays armed for this many seconds before clearing (0–3600 s, default 60 s) |
 
-The global action `cfg_unsafe_action` defines what happens when any armed unsafe input is active:
+What an armed input does is set per situation, with three selects in Home Assistant (device, *Configuration*). Each reads like a sentence, e.g. "Unsafe While Opening: close":
 
-| Option | Description |
-|--------|-------------|
-| `none` | Unsafe inputs are displayed only — no action taken |
-| `prevent_open` | Opening is blocked while any unsafe input is armed |
-| `auto_close` | If the roof is open and an unsafe input becomes armed, close automatically |
-| `prevent_and_close` | Both: prevent opening and auto-close if open |
+| Setting | Options (default first) | Applies |
+|---------|-------------------------|---------|
+| `Unsafe Before Opening` | `allow`, `prevent` | to every open request (cover, wall button, the astronomy software through the cover). `prevent` refuses it while an input is armed: `ERROR: Unsafe Condition!`, the status goes back to what it was. |
+| `Unsafe While Opening` | `continue`, `stop`, `close` | when an input **arms** while an opening runs (pre-check, warning, travel). `continue` opens to the end; `stop` stops the roof where it is (`ERROR: Unsafe Condition!`); `close` reverses it and closes (`Auto-Close: Unsafe!`). Before the motors run (pre-check, warning) `stop` and `close` cancel the opening and the roof stays where it was; `close` closes it if it was not closed. |
+| `Unsafe While Open` | `nothing`, `close`, `close_if_fully_open` | when the roof stands and is not `CLOSED`. `close` closes it whatever its status (`OPEN`, `INTERMEDIATE`, `STOPPED`, an error, unknown after a boot); `close_if_fully_open` only a roof whose status is `OPEN` and leaves one that stands halfway or is unknown. |
 
-**The default of a new controller is `none`:** an unsafe input is displayed, but the roof neither stays closed nor closes by itself until you set the action in Home Assistant (device, *Configuration*, `Unsafe Condition Action`). The choice is stored in the controller and survives a restart.
+- **While Opening applies during the movement, While Open once the roof stands.** `stop` + `close` stops the roof and then closes it; `stop` + `close_if_fully_open` leaves it half open; `continue` + `close` opens to the end and then closes.
+- **Only the arming counts while opening.** An input that was armed already when the opening started does not turn the roof back: `Unsafe Before Opening: allow` let it open. `Unsafe While Open` decides once it stands.
+- **At once, not every 5 s:** when an input arms, `Unsafe While Open` is checked right away. The watchdog checks it again every 5 s (after a boot, after a changed setting, after a refused close).
+- **The manual motor switches bypass the unsafe inputs** (see "Manual override"): while one is on, nothing of this acts on the roof; once it is off, `Unsafe While Open` decides.
+- **A closing roof** goes on closing, whatever an input does; the controller never opens the roof by itself.
+
+**The defaults of a new controller are `allow`, `continue` and `nothing`:** an unsafe input is displayed, but the roof neither stays closed nor closes by itself until you set the three selects. For a rain sensor set `prevent`, `close` and `close`. The choices are stored in the controller and survive a restart.
 
 The unsafe inputs protect the hardware, on every way to the roof (Home Assistant, automations, the astronomy software through the cover, the wall buttons) and without Home Assistant: wire the rain sensor to the controller. Whether the sky is good for observing (day, moon, clouds) is decided elsewhere, e.g. by [ASCOM Alpaca Safety](https://github.com/DIYAstro-Obs/ha-ascom-alpaca-safety) for the astronomy software; the controller does not read it.
 
@@ -363,18 +380,7 @@ For a failed sensor (e.g. a rain sensor that reports rain in the sun), switch on
 | `Unsafe Override Duration` | How long the override lasts from the moment it is switched on (1–1440 min, default 120). A changed value applies from the next switch-on; a running override keeps its end. |
 | `Unsafe Override Remaining` | The minutes left (rounded up), 0 while the override is off. |
 
-When the override ends while an input is armed and the roof is open, the automatic close follows at the next watchdog check (if the action includes it). `Alarm Status` is not changed by the override: a SafetyMonitor rule on "`Alarm Status` is not `CLEAR`" would otherwise report unsafe for the whole time. To ignore the inputs for good, set `Unsafe Condition Action` to `none`. The entities only exist with at least one wired unsafe input.
-
----
-
-### Unknown State Policy (`cfg_unknown_policy`)
-
-Determines how the Watchdog should behave if an unsafe condition is met while the roof state is not verifiably OPEN or CLOSED (e.g. after a reboot or a manual stop).
-
-| Option | Description |
-|--------|-------------|
-| `treat_as_open` | Default, safety first: every status other than `CLOSED` (`INTERMEDIATE`, `STOPPED`, an error, or empty) counts as open. If rain/unsafe is armed, trigger auto-close. With limit switches `CLOSED` follows the close limit switch. Without limit switches an unknown roof is closed once per unsafe event (the motors run for the travel time, then the status is `CLOSED`). |
-| `ignore` | Only auto-close if the status is explicitly "OPEN". A roof that stands halfway or is unknown is left as it is. |
+When the override ends while an input is armed and the roof is open, `Unsafe While Open` decides at the next watchdog check. `Alarm Status` is not changed by the override: a SafetyMonitor rule on "`Alarm Status` is not `CLEAR`" would otherwise report unsafe for the whole time. To ignore the inputs for good, set the three selects to `allow`, `continue` and `nothing`. The entities only exist with at least one wired unsafe input.
 
 ---
 
@@ -435,7 +441,7 @@ Mind before wiring:
 - The inputs are **not isolated** and the internal pull-up is weak: for a long cable add an external pull-up (1 to 10 kOhm to 3.3 V) or use an optocoupler.
 - Wire the limit switches **additionally in series into the motor supply**, so that the motor stops even when the software does not.
 - The board has no E-STOP input. Treat it as a bench setup until you have added an external emergency stop.
-- A new controller does nothing on an unsafe input until you set `Unsafe Condition Action` (see "Unsafe Inputs").
+- A new controller does nothing on an unsafe input until you set `Unsafe Before Opening`, `Unsafe While Opening` and `Unsafe While Open` (see "Unsafe Inputs").
 
 ## Network
 

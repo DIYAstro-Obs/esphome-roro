@@ -23,12 +23,12 @@ EVERYTHING = next(p for p in ALL_PROFILES if p.id == "dual_stagger-pair")
 
 # --- supporting check: the reboot tests below rely on it -----------------------------------
 async def test_configuration_survives_a_reboot(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+    await apply_profile(roro, SINGLE, while_open="close")
     await roro.number("Warning Delay", 4)
 
     await roro.restart()
 
-    assert roro.value("select", "Unsafe Condition Action") == "auto_close"
+    assert roro.value("select", "Unsafe While Open") == "close"
     assert roro.value("number", "Warning Delay") == pytest.approx(4.0)
 
 
@@ -44,7 +44,9 @@ DEFAULTS = {
     ("number", "Travel Time Close (Half 2)"): 60,
     **{("number", f"Unsafe {n} Arm Delay"): 10 for n in range(1, 5)},
     **{("number", f"Unsafe {n} Cooldown"): 60 for n in range(1, 5)},
-    ("select", "Watchdog: Unknown State Policy"): "treat_as_open",
+    ("select", "Unsafe Before Opening"): "allow",
+    ("select", "Unsafe While Opening"): "continue",
+    ("select", "Unsafe While Open"): "nothing",
 }
 
 
@@ -67,13 +69,13 @@ async def test_changed_values_win_over_the_defaults_after_a_reboot(roro):
     await roro.use(EVERYTHING)
     await roro.number("Warning Delay", 7)
     await roro.number("Unsafe 2 Cooldown", 90)
-    await roro.select("Watchdog: Unknown State Policy", "ignore")
+    await roro.select("Unsafe While Open", "close_if_fully_open")
 
     await roro.restart()
 
     assert roro.value("number", "Warning Delay") == pytest.approx(7)
     assert roro.value("number", "Unsafe 2 Cooldown") == pytest.approx(90)
-    assert roro.value("select", "Watchdog: Unknown State Policy") == "ignore"
+    assert roro.value("select", "Unsafe While Open") == "close_if_fully_open"
     assert roro.value("number", "Stagger Delay (2nd Half)") == pytest.approx(3)  # untouched: default
 
 
@@ -94,7 +96,7 @@ async def test_aborted_close_keeps_previous_status(roro):
 
 
 async def test_aborted_open_keeps_previous_status(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="prevent_open")
+    await apply_profile(roro, SINGLE, before_opening="prevent")
     await roro.sim_input(5, True)
     await roro.settle(0.6)
     roro.cover_open()
@@ -140,7 +142,7 @@ async def test_status_after_reboot_with_closed_roof(roro):
 
 
 async def test_rain_after_reboot_closes_the_open_roof(roro):
-    await apply_profile(roro, SINGLE, unsafe_action="auto_close")
+    await apply_profile(roro, SINGLE, while_open="close")
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
 

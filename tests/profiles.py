@@ -143,7 +143,9 @@ async def apply_profile(
     r,
     profile: Profile,
     *,
-    unsafe_action: str = "none",
+    before_opening: str = "allow",
+    while_opening: str = "continue",
+    while_open: str = "nothing",
     mark_closed: bool = True,
 ):
     """Configure the controller like a finished installation with the given profile.
@@ -176,10 +178,19 @@ async def apply_profile(
         for n in wiring.LITE_UNSAFE:
             await r.number(f"Unsafe {n} Arm Delay", 0)
             await r.number(f"Unsafe {n} Cooldown", 0)
-    if r.has("select", "Unsafe Condition Action"):  # only with an unsafe input wired
-        await r.select("Unsafe Condition Action", unsafe_action)
+    # what an armed unsafe input does (the firmware defaults: allow / continue / nothing)
+    unsafe = {
+        "Unsafe Before Opening": before_opening,
+        "Unsafe While Opening": while_opening,
+        "Unsafe While Open": while_open,
+    }
+    if r.has("select", "Unsafe Before Opening"):  # only with an unsafe input wired
+        for name, option in unsafe.items():
+            await r.select(name, option)
     else:
-        assert unsafe_action == "none", f"profile {profile.id!r} wires no unsafe input: {unsafe_action!r} cannot be set"
+        assert (before_opening, while_opening, while_open) == ("allow", "continue", "nothing"), (
+            f"profile {profile.id!r} wires no unsafe input: {unsafe} cannot be set"
+        )
 
     if mark_closed:
         # the roof model starts closed; without close limit switches nothing reports it, so it is marked closed

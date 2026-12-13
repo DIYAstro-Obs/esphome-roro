@@ -56,7 +56,7 @@ flowchart TB
     PHY["phys_relay_0..N"]
     PHYIN["phys_input_0..N"]
     LIM["Eingangs-Slots (copy-Sensoren,\nNC-Inversion beim Kopieren)\nlogical_limit_*, unsafe_input_N,\nmount_parked, logical_estop"]
-    WATCHDOG["Auto-Close Watchdog\n5s Interval"]
+    WATCHDOG["unsafe_while_open\n(Watchdog 5s + beim Scharfwerden)\nunsafe_armed (Unsafe While Opening)"]
 
     HA -->|open_action| SOR
     HA -->|close_action| SCR
@@ -109,7 +109,7 @@ flowchart TD
     ABORT_E(["ABORT\nalarm = E-STOP ACTIVE\nbzw. Konflikt-Text (ohne CLEAR davor)"])
     OPEN_Q{"alarm = CLEAR\nstatus == OPEN?"}
     ABORT_O(["ABORT\nalready open"])
-    U1{"cfg_unsafe_action ==\nprevent_open oder\nprevent_and_close?"}
+    U1{"Unsafe Before Opening\n== prevent?"}
     U2{"any unsafe_input\n1..4 armed?\n(nicht verdrahtet: nie)"}
     UO{"Unsafe Inputs\nOverride an?"}
     LOG_UO(["weiter\nLog: Öffnen trotz Unsafe-Eingang"])
@@ -464,7 +464,7 @@ stateDiagram-v2
 > Ein nicht verdrahteter Eingang ist ein Platzhalter, der nie scharf wird.
 
 **Override** (`core/slots/unsafe_override.yaml`, nur mit mindestens einem verdrahteten Unsafe-Eingang): Solange der Schalter
-`Unsafe Inputs Override` an ist, übergehen STEP 1 (Öffnen) und der Watchdog die scharfen Eingänge; die Sensoren zeigen weiter
+`Unsafe Inputs Override` an ist, übergehen STEP 1 (Öffnen), `unsafe_armed` und der Watchdog die scharfen Eingänge; die Sensoren zeigen weiter
 den echten Zustand, E-STOP, Endschalter-Prüfungen und Mount Parked gelten weiter. Beim Einschalten wird das Ende gesetzt
 (`millis()` + `Unsafe Override Duration` in Minuten); ein Intervall von 1 s schaltet ihn danach aus und zählt
 `Unsafe Override Remaining` herunter (veröffentlicht nur bei einer Änderung). Eine geänderte Dauer gilt ab dem nächsten
@@ -474,35 +474,86 @@ Einschalten. Nach einem Neustart ist er aus (`ALWAYS_OFF`). `Alarm Status` bleib
 
 ---
 
-## 10. Auto-Close Watchdog (5s Interval)
+## 10. Unsafe: während des Öffnens und bei stehendem Dach
+
+Drei Auswahlfelder (`core/slots/cfg_unsafe.yaml`, nur mit mindestens einem verdrahteten Unsafe-Eingang, sonst interne
+Platzhalter mit dem Standard) sagen, was ein scharfer Eingang tut:
+
+| Feld | Optionen (Standard zuerst) | Wo |
+|---|---|---|
+| `Unsafe Before Opening` | `allow`, `prevent` | STEP 1 der Öffnen-Sequenz (Abschnitt 2) |
+| `Unsafe While Opening` | `continue`, `stop`, `close` | `unsafe_armed`, beim Scharfwerden während einer Öffnen-Sequenz |
+| `Unsafe While Open` | `nothing`, `close`, `close_if_fully_open` | `unsafe_while_open`, alle 5 s und beim Scharfwerden |
+
+Jeder Unsafe-Eingang ruft beim Scharfwerden (`on_press` nach der Arm-Zeit, `slots/unsafe.yaml`) `unsafe_armed` auf. Nur
+das Scharfwerden zählt: Ein Eingang, der schon beim Start des Öffnens scharf war, dreht das Dach nicht um
+(`Unsafe Before Opening: allow` hat das Öffnen erlaubt).
 
 ```mermaid
 flowchart TD
-    TICK(["Alle 5 Sekunden"])
-    A1{"cfg_unsafe_action ==\nauto_close ODER\nprevent_and_close?"}
+    ARM(["unsafe_input_N wird scharf"])
+    OV{"Unsafe Inputs\nOverride an?"}
+    SEQ{"sequence_move läuft\nUND seq_dir > 0?"}
+    ACT{"Unsafe While Opening?"}
+    MOV{"roof_moving?\n(Motoren laufen)"}
+    CONT(["weiter bis OPEN\n(danach Unsafe While Open)"])
+    STOP(["stop_all_motors\nalarm = ERROR: Unsafe Condition!"])
+    REV(["request_move(close, auto_close)\nPRE-STEP kehrt um (300 ms)\nalarm = Auto-Close: Unsafe!"])
+    CANCEL(["unsafe_cancel_opening:\nSequenz + Sirene stoppen,\nStatus = vor dem Pre-Check,\nalarm = ERROR: Unsafe Condition!"])
+    WASC{"close UND Dach war\nnicht CLOSED?"}
+    WO(["unsafe_while_open\nsofort prüfen"])
+    NOP(["nichts"])
+
+    ARM --> OV
+    OV -->|ja| NOP
+    OV -->|nein| SEQ
+    SEQ -->|nein| WO
+    SEQ -->|ja| ACT
+    ACT -->|continue| CONT
+    ACT -->|stop / close| MOV
+    MOV -->|ja, stop| STOP
+    MOV -->|ja, close| REV
+    MOV -->|nein: Pre-Check / Warnzeit| CANCEL
+    CANCEL --> WASC
+    WASC -->|ja| REV
+    WASC -->|nein| NOP
+```
+
+`unsafe_while_open` (Watchdog alle 5 s, und sofort aus `unsafe_armed`):
+
+```mermaid
+flowchart TD
+    TICK(["alle 5 Sekunden\noder Scharfwerden"])
+    A1{"Unsafe While Open\n== nothing?"}
     A1B{"Unsafe Inputs Override an,\ndrive_fault (Endschalter nicht freigegeben,\nAuto-Close nicht angekommen),\nestop_locked oder limit_conflict?"}
-    A2{"roof_moving == true ODER\nstatus = Pre-Check... / Warning...\n/ Opening... / Closing...?"}
+    A2{"roof_moving, sequence_move läuft\nODER status = Pre-Check... / Warning...\n/ Opening... / Closing...?"}
+    A2M{"ein Motor-Relais an?\n(Handschalter Motor Open/Close)"}
     A3{"status?"}
-    A4{"cfg_unknown_policy ==\ntreat_as_open?"}
+    A4{"Unsafe While Open\n== close?"}
     UCHK{"any unsafe_input_1..4\n== armed?"}
     SKIP(["überspringen"])
     AUTOCLOSE(["request_move(close, auto_close) ausführen\n(die Sequenz setzt alarm = Auto-Close: Unsafe!,\nein Fehler der Prüfungen ersetzt ihn)"])
 
     TICK --> A1
-    A1 -->|nein| SKIP
-    A1 -->|ja| A1B
+    A1 -->|ja| SKIP
+    A1 -->|nein| A1B
     A1B -->|ja| SKIP
     A1B -->|nein| A2
     A2 -->|ja| SKIP
-    A2 -->|nein| A3
+    A2 -->|nein| A2M
+    A2M -->|ja| SKIP
+    A2M -->|nein| A3
     A3 -->|OPEN| UCHK
     A3 -->|CLOSED| SKIP
     A3 -->|sonst: leer / INTERMEDIATE / STOPPED / ERROR| A4
-    A4 -->|ignore| SKIP
-    A4 -->|treat_as_open\n(Standard)| UCHK
+    A4 -->|nein: close_if_fully_open| SKIP
+    A4 -->|ja| UCHK
     UCHK -->|nein| SKIP
     UCHK -->|ja| AUTOCLOSE
 ```
+
+> Die Handschalter `Motor Open/Close` übergehen die Unsafe-Eingänge (README, „Manual override“): Solange ein Motor-Relais
+> außerhalb einer Sequenz an ist, handelt `unsafe_while_open` nicht; nach dem Ausschalten prüft der nächste 5-s-Takt.
 
 ---
 
@@ -642,7 +693,8 @@ flowchart TD
 > oder E-STOP am Endschalter, nach einem abgebrochenen Ablauf oder wenn das Dach von Hand bewegt wurde. Die
 > Override-Buttons ("Mark Roof as OPEN/CLOSED") gibt es deshalb nur ohne Endschalter für ihre Richtung
 > (`slots/override_button.yaml`, eingebunden in `roro.yaml`). Ohne Endschalter lässt sich der
-> Zustand nach einem Neustart nicht ermitteln (Status "INTERMEDIATE"), dann entscheidet `cfg_unknown_policy`.
+> Zustand nach einem Neustart nicht ermitteln (Status "INTERMEDIATE"), dann entscheidet `Unsafe While Open`
+> (`close` schließt, `close_if_fully_open` nicht).
 >
 > **Keine Beruhigungszeit mehr:** Die Endschalter folgen den Eingängen sofort, nach einem Stopp ist der Stand also nicht
 > veraltet. Beim Booten kann der Status kurz auf `INTERMEDIATE` stehen, bis die Eingänge ihren ersten Zustand gemeldet

@@ -183,8 +183,8 @@ async def test_without_limit_switches_the_status_is_unknown_after_a_reboot(roro)
 
 
 async def test_without_limit_switches_rain_after_a_reboot_closes_the_roof(roro):
-    """Default policy treat_as_open: an unknown roof is closed when an unsafe input is armed."""
-    await apply_profile(roro, with_layout(SINGLE_ROOF, "nolimits"), unsafe_action="auto_close")
+    """"Unsafe While Open: close": an unknown roof is closed when an unsafe input is armed."""
+    await apply_profile(roro, with_layout(SINGLE_ROOF, "nolimits"), while_open="close")
     roro.cover_open()
     await roro.wait_status("OPEN", timeout=20)
 

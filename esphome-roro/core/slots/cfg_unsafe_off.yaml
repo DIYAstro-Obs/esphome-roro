@@ -1,0 +1,35 @@
+# =========================================================
+# SLOT: the three "Unsafe ..." selects without an unsafe input (stand-ins, no entity in Home Assistant)
+# Included with: nothing
+#
+# Always the defaults: with no unsafe input nothing can be armed, so the logic never acts on them.
+# =========================================================
+select:
+  - id: cfg_unsafe_before_opening
+    platform: template
+    internal: true
+    options:
+      - "allow"
+      - "prevent"
+    optimistic: true
+    initial_option: "allow"
+
+  - id: cfg_unsafe_while_opening
+    platform: template
+    internal: true
+    options:
+      - "continue"
+      - "stop"
+      - "close"
+    optimistic: true
+    initial_option: "continue"
+
+  - id: cfg_unsafe_while_open
+    platform: template
+    internal: true
+    options:
+      - "nothing"
+      - "close"
+      - "close_if_fully_open"
+    optimistic: true
+    initial_option: "nothing"

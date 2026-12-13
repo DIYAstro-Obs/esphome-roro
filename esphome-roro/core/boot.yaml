@@ -47,8 +47,8 @@ esphome:
               ESP_LOGW("safety", "=========================================================");
               ESP_LOGW("safety", "WARNING: No limit switches configured!");
               ESP_LOGW("safety", "State recovery after power outage is IMPOSSIBLE.");
-              ESP_LOGW("safety", "Auto-Close during rain/unsafe conditions WILL NOT trigger");
-              ESP_LOGW("safety", "after a reboot since the roof state is 'Unknown'!");
+              ESP_LOGW("safety", "After a reboot the roof state is 'Unknown': rain/unsafe conditions only");
+              ESP_LOGW("safety", "close it with 'Unsafe While Open: close' (not close_if_fully_open)!");
               ESP_LOGW("safety", "=========================================================");
             }
         # "Alarm Status" has no value until something sets it, and a rule on "Alarm Status is not CLEAR" would read
