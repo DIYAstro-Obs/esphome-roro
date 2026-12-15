@@ -6,9 +6,9 @@
 # message that names the problem (esphome-roro/config/checks.yaml).
 #
 # Wiring: a number is the relay output / input as printed on the board (KC868-A8: relays 1..8, inputs
-# D1..D8 = 1..8; ESP32 Relay X2: relays 1..2, inputs 1..4),
-# `none` means "not used". A function that is not wired does not exist (no entity in Home Assistant).
-# Operating values (travel times, delays, impulse duration, unsafe action, siren on/off, ...) are
+# D1..D8 = 1..8; KC868-A16: relays Y01..Y16 = 1..16, inputs X01..X16 = 1..16; ESP32 Relay X2: relays 1..2,
+# inputs 1..4), `none` means "not used". A function that is not wired does not exist (no entity in Home Assistant).
+# Operating values (travel times, delays, impulse duration, what an unsafe input does, siren on/off, ...) are
 # not set here but in Home Assistant.
 # =========================================================
 

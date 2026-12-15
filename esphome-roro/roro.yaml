@@ -2,7 +2,8 @@
 # RORO CORE: everything that does not depend on the board
 #
 # Included by the entry file (ha-roro-controller.yaml) and by the simulation of the tests. What is wired
-# is decided by roro-config.yaml: a relay / input that is `none` gets a stand-in without entity (core/slots/*_off.yaml),
+# is decided by roro-config.yaml: a relay / input that is `none` gets a stand-in without entity (core/slots/*_off.yaml)
+# or, when the logic does not use it (aux switches, wall buttons), nothing at all (core/slots/none.yaml);
 # the logic never asks whether something is wired. The board provides phys_input_N / phys_relay_N.
 # (paths in a package file are relative to this file)
 # =========================================================

@@ -3,7 +3,7 @@
 #
 # Copy this file over esphome-roro/config/roro-config.yaml and adjust it to your wiring.
 #
-# Each drive runs on two Kfz changeover relays (H-bridge). The A16 outputs switch the relay coils; the NC contact
+# Each drive runs on two automotive changeover relays (H-bridge). The A16 outputs switch the relay coils; the NC contact
 # of each limit switch sits in the coil circuit of the relay that drives towards it (end stop in hardware), its
 # NO contact reports to an input. Both drives of a half are switched together; "Motor Open Aux" & co. move one
 # drive alone for adjusting. Limit logic "and": a half is open / closed when both of its drives are.

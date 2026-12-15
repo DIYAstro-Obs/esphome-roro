@@ -3,8 +3,9 @@
 #
 # The build flags turn the values of esphome-roro/config/roro-config.yaml into constants for the C++
 # lambdas (core/roro_config.h), so the logic never asks at runtime which mode or wiring is configured.
-# (The drive is not a constant: the core package includes core/drive_<drive>.yaml. Which relays and
-# inputs are wired is decided by the slot files in core/slots/.)
+# (The drive module is not chosen by a constant: the core package includes core/drive_<drive>.yaml;
+# RORO_DRIVE_IMPULSE only tells the shared logic which kind of drive it is. Which relays and inputs are
+# wired is decided by the slot files in core/slots/.)
 # =========================================================
 esphome:
   name: ${name}

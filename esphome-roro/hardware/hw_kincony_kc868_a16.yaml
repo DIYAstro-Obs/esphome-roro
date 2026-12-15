@@ -1,7 +1,7 @@
 # =========================================================
 # KINCONY KC868-A16 HARDWARE DEFINITION (ESP32 version, not the A16v3 with ESP32-S3)
-# This file defines the hardware-specific components and
-# includes the configuration for the virtual interface.
+# This file defines the hardware-specific components of the board; ha-roro-controller.yaml
+# includes it together with hw_kincony_kc868_a16_pins.yaml.
 #
 # Pins after the ESPHome device database (devices.esphome.io, KinCony KC868-A16). The 16 outputs Y01..Y16 are
 # MOSFET outputs (they switch the board's supply voltage, e.g. 12 V, at up to 0.5 A): they drive relay coils,
@@ -10,8 +10,8 @@
 # =========================================================
 
 # --- 1. NETWORK INTERFACE ---
-# Not defined here. Ethernet (LAN8720) or WiFi is selected in ha-roro-controller.yaml
-# via the packages in network/ (exactly one of them).
+# Not defined here. Ethernet (LAN8720) or WiFi is selected with `network:` in roro-config.yaml;
+# ha-roro-controller.yaml includes exactly one of the packages in network/.
 
 # --- 2. CORE I2C BUS ---
 # Required for the PCF8574 expanders and the optional INA219 current sensor (0x40)

@@ -1,10 +1,9 @@
 # =========================================================
 # FEATURE: SYSTEM MONITOR - WiFi Extension
 # WiFi-specific sensors for Home Assistant.
-# Only include this file on WiFi-based boards.
+# ha-roro-controller.yaml includes this file only with `network: wifi` (with Ethernet there is no WiFi).
 #
 # Requires: esphome-roro/features/system_monitor.yaml (base monitoring)
-# DO NOT include on Ethernet-only boards (e.g. Kincony KC868-A8)
 # =========================================================
 
 sensor:

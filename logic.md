@@ -1,67 +1,70 @@
-# Observatory Roof Controller — Logik-Dokumentation
+# Observatory Roof Controller — Logic Documentation
 
-Stand: 2026-10-06 · Abgeleitet aus `esphome-roro/core/logic_observatory.yaml`, den Antriebsmodulen `drive_*.yaml` und den Slot-Dateien `esphome-roro/core/slots/`
+Derived from `esphome-roro/core/logic_observatory.yaml`, the drive modules `drive_*.yaml`, `boot.yaml`, the C++ helpers `roro_*.h` and the slot files in `esphome-roro/core/slots/`.
 
 ---
 
-## 1. Systemarchitektur
+## 1. System architecture
 
-Die Verdrahtung (welches Relais / welcher Eingang wofür) steht in `esphome-roro/config/roro-config.yaml` und ist
-**zur Compile-Zeit festgelegt**. Für jede Funktion gibt es eine Slot-Datei in `esphome-roro/core/slots/`: Ist ein
-Relais bzw. Eingang zugeordnet, hängt der Slot ein `logical_*`-Objekt an `phys_relay_N` / `phys_input_N`; ist er
-`none`, entsteht ein **Platzhalter** ohne Entity in Home Assistant, der nichts tut bzw. nie etwas meldet. Die Logik
-fragt deshalb nie, ob etwas verdrahtet ist, und referenziert **niemals** direkt `phys_relay_*` oder `phys_input_*`.
-Was verdrahtet ist, kennt sie nur als Konstante (`roro_has_*` in `roro_config.h`, z. B. für "Limit-Schalter
-vorhanden?").
+The wiring (which relay / which input is used for what) is in `esphome-roro/config/roro-config.yaml` and is
+**fixed at compile time**. Every function has a slot file in `esphome-roro/core/slots/`: if a relay or input is
+assigned, the slot attaches its object (`logical_limit_*`, `motor_relay_*`, `unsafe_input_N`, ...) to
+`phys_relay_N` / `phys_input_N`; if it is `none`, the slot creates a **stand-in** without an entity in Home Assistant
+that does nothing or never reports anything (wall buttons and auxiliary switches, which the logic does not reference,
+get nothing at all). The logic therefore never asks whether something is wired and **never** references
+`phys_relay_*` or `phys_input_*` directly. It knows what is wired only as constants (`roro_has_*` in
+`roro_config.h`, e.g. for "limit switch present?").
 
-Die Nummern in `roro-config.yaml` sind die Beschriftung der Platine, ab 1 (KC868-A8: Relais 1–8, D1–D8; KC868-A16:
-Y01–Y16, X01–X16). Die Boards zählen intern ab 0: Ein Slot hängt sich an `phys_relay_(Nummer − 1)` bzw.
-`phys_input_(Nummer − 1)`.
+The numbers in `roro-config.yaml` are the labels printed on the board, starting at 1 (KC868-A8: relays 1–8, D1–D8;
+KC868-A16: Y01–Y16, X01–X16; ESP32 Relay X2: relays 1–2, inputs 1–4). The boards count from 0 internally: a slot
+attaches to `phys_relay_(number − 1)` or `phys_input_(number − 1)`.
 
-**Zwei Antriebe pro Hälfte:** Die Logik schaltet `logical_motor_open` usw.; das ist ein internes Paar
-(`slots/motor_pair.yaml`), das den ersten Antrieb (`motor_relay_open`, Entity "Motor Open") und den zweiten
-(`motor_relay_open_aux`, Entity "Motor Open Aux", aus `relay_open_aux_h1`) gemeinsam schaltet. Ohne zweiten Antrieb
-ist dessen Schalter ein Platzhalter. Die Handschalter in HA sind die einzelnen Antriebe, jeweils mit eigener
-Verriegelung gegen ihre Gegenrichtung.
+**Two drives per half:** The logic switches `logical_motor_open` etc.; this is an internal pair
+(`slots/motor_pair.yaml`) that switches the first drive (`motor_relay_open`, entity "Motor Open") and the second
+(`motor_relay_open_aux`, entity "Motor Open Aux", from `relay_open_aux_h1`) together. Without a second drive its
+switch is a stand-in. The manual switches in HA are the individual drives, each with its own interlock against its
+opposite direction.
 
-**Handschalter und Leistungsrelais:** `slots/motor.yaml` legt pro Richtung und Antrieb zwei Schalter an: das interne
-Relais `motor_relay_open` (das schaltet die Logik über das Paar, mit der Verriegelung) und den sichtbaren
-Handschalter `motor_relay_open_manual` (Entity "Motor Open"), dessen Zustand das Relais ist. Der Handschalter
-schaltet wie eine Sequenz zuerst das Leistungsrelais seiner Hälfte (`logical_power_hN`) ein, wartet
-`cfg_power_relay_delay` und schaltet dann das Relais, sofern das Leistungsrelais dann noch an ist (Stop, E-STOP oder
-die Ruhe-Prüfung haben es sonst abgeschaltet). Beim Ausschalten startet er `manual_power_off` (mode restart): nach
-derselben Verzögerung geht das Leistungsrelais einer Hälfte aus, wenn kein Motorrelais der Hälfte mehr an ist und
-keine Sequenz läuft; ein gemeinsames Leistungsrelais (`roro_power_shared`, `relay_power_h2 = relay_power_h1`)
-wartet auf beide Hälften. Einschalten eines Handschalters und `stop_all_motors` stoppen das Skript.
-Nach dem Start wartet der Handschalter (zwei `wait_until`), bis sein Endschalter frei ist und dann das Ende meldet,
-und schaltet sich dann selbst aus (Relais aus, `manual_power_off`). Welcher Endschalter zählt, sagt
-`roro_manual_limit` (`roro_limits.h`): bei einem Antrieb pro Hälfte die Endlage der Hälfte nach `limit_logic`, bei zwei
-Antrieben der eigene Schalter (erster Antrieb: primärer, zweiter: Aux), wenn er verdrahtet ist. Nur der Wechsel zählt:
-Ein Endschalter, der beim Start schon das Ende meldet (z. B. klemmend), hält den Handschalter nicht an. Geht das Relais
-vorher aus (Ausschalten, Stop, E-STOP, Sequenz, Gegenrichtung), endet das Warten.
+**Manual switches and power relay:** `slots/motor.yaml` creates two switches per direction and drive: the internal
+relay `motor_relay_open` (the logic switches it through the pair, with the interlock) and the visible manual switch
+`motor_relay_open_manual` (entity "Motor Open"), whose state is the relay. Like a sequence, the manual switch first
+switches on the power relay of its half (`logical_power_hN`), waits `Power Relay Delay` (`cfg_power_relay_delay`) and
+then switches the relay, provided the power relay is still on (otherwise Stop, the E-STOP or the idle check has
+switched it off). A half without a power relay, or with one that is already on, switches the relay at once. When it
+is switched off, it starts `manual_power_off` (mode restart): after the same delay the power relay of a half goes off
+if no motor relay of the half is on any more and no sequence runs; a shared power relay (`roro_power_shared`,
+`relay_power_h2 = relay_power_h1`) waits for both halves. Switching on a manual switch and `stop_all_motors` stop the
+script.
+After the start the manual switch waits (two `wait_until`) until its limit switch is free and then reports the end,
+and then switches itself off (relay off, `manual_power_off`). Which limit switch counts is decided by
+`roro_manual_limit` (`roro_limits.h`): with one drive per half, the limit of the half according to `limit_logic`; with
+two drives, the drive's own switch (first drive: primary, second: aux) if it is wired, otherwise the limit of the
+half. Only the change counts: a limit switch that already reports the end at the start (e.g. a stuck one) does not
+stop the manual switch. If the relay goes off earlier (switched off, Stop, E-STOP, a sequence, the opposite
+direction), the wait ends.
 
 ```mermaid
 flowchart TB
     HA["Home Assistant\ncover_observatory_roof"]
-    WB["Wandtaster-Slots\nwall_open / wall_close\n(on_press)"]
-    ES["E-STOP-Slot\n(on_press, auch beim Booten)"]
+    WB["Wall button slots\nwall_open / wall_close\n(on_press)"]
+    ES["E-STOP slot\n(on_press, also at boot)"]
     SOR["sequence_move (open)"]
     SCR["sequence_move (close)"]
     SAM["stop_all_motors"]
     EST["estop_triggered"]
     SMO["start_motors_open"]
     SMC["start_motors_close"]
-    DRV["Antriebsmodul\ndrive_relay / drive_impulse\n(Hooks drive_*)"]
-    LM["logical_motor_*\nlogical_power_h1/h2\nlogical_siren, aux_switch_N\n(Relais-Slots)"]
+    DRV["Drive module\ndrive_relay / drive_impulse\n(hooks drive_*)"]
+    LM["logical_motor_*\nlogical_power_h1/h2\nlogical_siren, aux_switch_N\n(relay slots)"]
     PHY["phys_relay_0..N"]
     PHYIN["phys_input_0..N"]
-    LIM["Eingangs-Slots (copy-Sensoren,\nNC-Inversion beim Kopieren)\nlogical_limit_*, unsafe_input_N,\nmount_parked, logical_estop"]
-    WATCHDOG["unsafe_while_open\n(Watchdog 5s + beim Scharfwerden)\nunsafe_armed (Unsafe While Opening)"]
+    LIM["Input slots (copy sensors,\nNC inversion when copying)\nlogical_limit_*, unsafe_input_N,\nmount_parked, logical_estop"]
+    WATCHDOG["unsafe_while_open\n(watchdog 5s + on arming)\nunsafe_armed (Unsafe While Opening)"]
 
     HA -->|open_action| SOR
     HA -->|close_action| SCR
     HA -->|stop_action| SAM
-    WB -->|sofort bei Änderung| SOR
+    WB -->|at once on press| SOR
     WB --> SCR
     ES --> EST --> SAM
 
@@ -72,218 +75,220 @@ flowchart TB
     DRV --> LM
     LM --> PHY
 
-    PHYIN -->|folgt jeder Änderung| LIM
-    LIM -->|direkte Reads in Sequenzen,\nWatchdog und Cover| SOR
+    PHYIN -->|follows every change| LIM
+    LIM -->|direct reads in sequences,\nwatchdog and cover| SOR
     LIM --> SCR
 
-    WATCHDOG -->|unsafe + OPEN| SCR
+    WATCHDOG -->|unsafe + not CLOSED| SCR
 ```
 
 ### Roof state (Enum)
 
-Der Zustand des Dachs ist **ein expliziter Wert**: das Global `roof_state` (Enum `RoofState` in `esphome-roro/core/roro_state.h`).
-Den Text-Sensor "Observatory Status" setzt ausschließlich das Script `set_roof_state` aus diesem Wert
-(`roro_state_text()`); Logik vergleicht `RS_*`-Konstanten und nie Texte.
+The state of the roof is **one explicit value**: the global `roof_state` (enum `RoofState` in `esphome-roro/core/roro_state.h`).
+Only the script `set_roof_state` sets the text sensor "Observatory Status", from this value
+(`roro_state_text()`); the logic compares `RS_*` constants and never texts.
 
-| Enum | Status-Text | Bedeutung |
+| Enum | Status text | Meaning |
 |---|---|---|
-| `RS_UNKNOWN` | (leer) | noch nichts bekannt (nach dem Booten) |
-| `RS_CLOSED` / `RS_OPEN` | `CLOSED` / `OPEN` | Dach steht am Endschalter, oder eine Sequenz endete erfolgreich |
-| `RS_INTERMEDIATE` | `INTERMEDIATE` | an keinem Endschalter (angehalten, von Hand bewegt, ohne Endschalter unbekannt) |
-| `RS_PRECHECK` `RS_WARNING` `RS_OPENING` `RS_CLOSING` | `Pre-Check...` `Warning...` `Opening...` `Closing...` | eine Sequenz läuft (`roro_state_is_sequence()`) |
-| `RS_STOPPED` | `STOPPED` | Übergang nach Stopp/Fehler, wird zu INTERMEDIATE oder OPEN/CLOSED |
+| `RS_UNKNOWN` | (empty) | nothing known yet (after boot) |
+| `RS_CLOSED` / `RS_OPEN` | `CLOSED` / `OPEN` | the roof stands on its limit switch, or a sequence ended successfully |
+| `RS_INTERMEDIATE` | `INTERMEDIATE` | on no limit switch (stopped, moved by hand, unknown without limit switches), or an open and a close switch of one half are on at the same time |
+| `RS_PRECHECK` `RS_WARNING` `RS_OPENING` `RS_CLOSING` | `Pre-Check...` `Warning...` `Opening...` `Closing...` | a sequence is running (`roro_state_is_sequence()`) |
+| `RS_STOPPED` | `STOPPED` | transient after a stop or error, becomes INTERMEDIATE or OPEN/CLOSED |
 
 ---
 
-## 2. Sequence: Dach öffnen (`sequence_move`, `dir = 1`)
+## 2. Sequence: open the roof (`sequence_move`, `dir = 1`)
 
-Öffnen und Schließen sind **ein** Skript (`sequence_move`, Parameter `dir`: 1 öffnen, -1 schließen, und `auto_close`). Aufgerufen wird es immer über `request_move`: dieselbe Richtung, die schon läuft, wird ignoriert, die andere Richtung ersetzt die laufende Sequenz (Modus `restart`). Nur STEP 1 und die Richtung der Motoren, Endschalter und Fahrzeiten unterscheiden sich.
+Opening and closing are **one** script (`sequence_move`, parameters `dir`: 1 open, -1 close, and `auto_close`). It is always called through `request_move`: the direction that is already running is ignored, the other direction replaces the running sequence (mode `restart`). Only STEP 1 and the direction of the motors, limit switches and travel times differ.
 
-Jeder Schritt läuft immer durch — "pass-through" wenn Feature nicht konfiguriert.
+Every step always runs: a feature that is not configured is a "pass-through".
 
 ```mermaid
 flowchart TD
-    START(["Trigger: open_action\noder wall_open Button"])
-    PRE["PRE: script.stop close-Sequenz + Impulse\nmotor_close/close_2 OFF\npower_h1/h2 OFF, siren OFF\nwar ein Zu-Relais an: 300 ms warten"]
-    ESTOP{"estop_locked oder\nEndschalter-Konflikt?"}
-    ABORT_E(["ABORT\nalarm = E-STOP ACTIVE\nbzw. Konflikt-Text (ohne CLEAR davor)"])
+    START(["Trigger: open_action\nor wall_open button"])
+    PRE["PRE: drive_abort_close\nstop siren script, release_check_h1/h2\ndrive_prepare(1) (impulse: stop pulse)\nmotor_close/close_2 OFF\npower_h1/h2 OFF, siren OFF\nif a close relay was on: wait 300 ms"]
+    ESTOP{"estop_locked or\nlimit switch conflict?"}
+    ABORT_E(["ABORT\nalarm = E-STOP ACTIVE\nor conflict text (no CLEAR before)"])
     OPEN_Q{"alarm = CLEAR\nstatus == OPEN?"}
     ABORT_O(["ABORT\nalready open"])
     U1{"Unsafe Before Opening\n== prevent?"}
-    U2{"any unsafe_input\n1..4 armed?\n(nicht verdrahtet: nie)"}
-    UO{"Unsafe Inputs\nOverride an?"}
-    LOG_UO(["weiter\nLog: Öffnen trotz Unsafe-Eingang"])
-    ABORT_U(["ABORT\nalarm = ERROR: Unsafe Condition!\nstatus = vorheriger Status"])
-    SG{"H1: Endschalter verdrahtet\nODER travel_time > 0?"}
-    ABORT_SG(["ABORT\nalarm = ERROR: No Limit + No Travel Time!\nstatus = vorheriger Status"])
-    SG2{"roof_mode != single:\nH2: Endschalter verdrahtet\nODER travel_time > 0?"}
-    ABORT_SG2(["ABORT\nalarm = ERROR: No Limit H2 + No Travel Time!\nstatus = vorheriger Status"])
-    S3["STEP 3: Warnsirene\n(wenn cfg_enable_siren=ON)\ndelay warning_delay s\n→ 0s = sofortiger Pass-through\nCover meldet ab hier Opening"]
+    U2{"any unsafe_input\n1..4 armed?\n(not wired: never)"}
+    UO{"Unsafe Inputs\nOverride on?"}
+    LOG_UO(["continue\nlog: opening despite an armed unsafe input"])
+    ABORT_U(["ABORT\nalarm = ERROR: Unsafe Condition!\nstatus = previous status"])
+    SG{"H1: open limit switch wired\nOR travel_time > 0?"}
+    ABORT_SG(["ABORT\nalarm = ERROR: No Limit + No Travel Time!\nstatus = previous status"])
+    SG2{"roof_mode != single:\nH2: open limit switch wired\nOR travel_time > 0?"}
+    ABORT_SG2(["ABORT\nalarm = ERROR: No Limit H2 + No Travel Time!\nstatus = previous status"])
+    S3["STEP 3: warning siren\nstatus = Warning...\nsiren if cfg_enable_siren=ON\ndelay warning_delay s\n→ 0s = instant pass-through\ncover reports Opening from here"]
     S4["STEP 4\nroof_moving = true"]
     S5["STEP 5: start_motors_open\nstatus = Opening..."]
-    S6["STEP 6: wait_until\nH1-limit UND H2-limit erreicht\n(single: nur H1)\noder Timeout"]
-    S7["STEP 7: Stop\nmotor_open/open_2 OFF\npower_h1/h2 OFF"]
-    E1{"Keine Limits\nkonfiguriert?"}
-    E2{"Endschalter offen\n(roro_limit_open_h1/h2)\n== true?"}
+    S6["STEP 6: wait_until\nH1 limit AND H2 limit reached\n(single: H1 only)\nor timeout"]
+    S7["STEP 7: stop\ndrive_finish, stop release_check_h1/h2\nmotor_open/open_2 OFF\nafter Power Relay Delay:\npower_h1/h2 OFF"]
+    E1{"No limits\nconfigured?"}
+    E2{"open limit\n(roro_limit_open_h1/h2)\n== true?"}
     OK(["status = OPEN\nposition = 1.0"])
     ERR(["alarm = ERROR: Limit Not Reached!\nstatus = STOPPED"])
 
     START --> PRE --> ESTOP
-    ESTOP -->|ja| ABORT_E
-    ESTOP -->|nein| OPEN_Q
-    OPEN_Q -->|ja| ABORT_O
-    OPEN_Q -->|nein| U1
-    U1 -->|nein| SG
-    U1 -->|ja| U2
-    U2 -->|nein| SG
-    U2 -->|ja| UO
-    UO -->|ja| LOG_UO
+    ESTOP -->|yes| ABORT_E
+    ESTOP -->|no| OPEN_Q
+    OPEN_Q -->|yes| ABORT_O
+    OPEN_Q -->|no| U1
+    U1 -->|no| SG
+    U1 -->|yes| U2
+    U2 -->|no| SG
+    U2 -->|yes| UO
+    UO -->|yes| LOG_UO
     LOG_UO --> SG
-    UO -->|nein| ABORT_U
-    SG -->|nein| ABORT_SG
-    SG -->|ja| SG2
-    SG2 -->|nein| ABORT_SG2
-    SG2 -->|ja oder single| S3
+    UO -->|no| ABORT_U
+    SG -->|no| ABORT_SG
+    SG -->|yes| SG2
+    SG2 -->|no| ABORT_SG2
+    SG2 -->|yes or single| S3
     S3 --> S4 --> S5 --> S6 --> S7
     S7 --> E1
-    E1 -->|ja: Timeout = Erfolg| OK
-    E1 -->|nein| E2
-    E2 -->|ja| OK
-    E2 -->|nein| ERR
+    E1 -->|yes: timeout = success| OK
+    E1 -->|no| E2
+    E2 -->|yes| OK
+    E2 -->|no| ERR
 ```
 
-> **Cover ab STEP 3:** Haben die Prüfungen bestanden, veröffentlicht die Sequenz das Cover mit `current_operation`
-> OPENING (beim Schließen CLOSING), also schon in der Warnzeit und nicht erst mit dem Motorstart. So sehen
-> Home Assistant und der ASCOM-Alpaca-Dome sofort, dass der Befehl angenommen wurde. `stop_all_motors` setzt
-> `IDLE`; bricht eine Sequenz in den Prüfungen ab, wird nichts veröffentlicht.
+> **Cover from STEP 3:** Once the checks have passed, the sequence publishes the cover with `current_operation`
+> OPENING (CLOSING when closing), so already during the warning time and not only with the motor start. Home
+> Assistant and the ASCOM Alpaca Dome thus see at once that the command was accepted. `stop_all_motors` sets
+> `IDLE`; if a sequence aborts in the checks, nothing is published.
 >
-> **Status bei Abbruch:** Vor den Prüfungen (STEP 1 und 2) merkt sich die Sequenz den aktuellen Status
-> (`state_before_check`) und setzt "Pre-Check...". Bricht sie in diesen Schritten ab, schreibt sie den vorherigen
-> Status zurück. Der Grund steht nur im Alarm (`Alarm Status`). So bleibt der Status nie auf "Pre-Check..." hängen
-> und der Auto-Close-Watchdog sieht weiter den echten Dachzustand.
+> **Status on abort:** Before the checks (STEP 1 and 2) the sequence remembers the current status
+> (`state_before_check`) and sets "Pre-Check...". If it aborts in these steps, it writes the previous
+> status back. The reason is only in the alarm (`Alarm Status`). So the status never hangs on "Pre-Check..."
+> and the auto-close watchdog keeps seeing the real roof state.
 
-### Timeout-Berechnung (Step 6 — OPEN)
+### Timeout calculation (Step 6 — OPEN)
 
-| `roof_mode` | Timeout für Step 6 |
+| `roof_mode` | Timeout of Step 6 |
 |---|---|
 | `single` | `travel_time_open_h1` |
-| `dual_sync` | `max(t_h1, t_h2)`, mind. 5 s |
-| `dual_stagger` | `max(t_h1 − stagger_delay, t_h2)`, mind. 5 s |
+| `dual_sync` | `max(t_h1, t_h2)`, at least 5 s |
+| `dual_stagger` | `max(t_h1 − stagger_delay, t_h2)`, at least 5 s |
 
-> Der `stagger_delay` ist bereits in `start_motors` (Step 5) abgelaufen. Step 6 misst nur die verbleibende Zeit.
+> The `stagger_delay` has already elapsed in `start_motors` (Step 5). Step 6 only measures the remaining time.
 
 ---
 
-## 3. Sequence: Dach schließen (`sequence_move`, `dir = -1`)
+## 3. Sequence: close the roof (`sequence_move`, `dir = -1`)
 
-Identisch zur Open-Sequenz mit zwei Unterschieden in STEP 1 und STEP 3.
+Identical to the open sequence, in the close direction, except for STEP 1: it checks the mount instead of the unsafe
+inputs. An automatic close (`auto_close`, from `Unsafe While Open` or `Unsafe While Opening: close`) starts with the
+alarm `Auto-Close: Unsafe!` instead of `CLEAR`, and if it ends with `ERROR: Limit Not Reached!` it sets `drive_fault`.
 
 ```mermaid
 flowchart TD
-    START(["Trigger: close_action\noder wall_close Button"])
-    PRE["PRE: script.stop open-Sequenz + Impulse\nmotor_open/open_2 OFF\npower_h1/h2 OFF, siren OFF\nwar ein Auf-Relais an: 300 ms warten"]
-    ESTOP{"estop_locked oder\nEndschalter-Konflikt?"}
-    ABORT_E(["ABORT\nalarm = E-STOP ACTIVE\nbzw. Konflikt-Text (ohne CLEAR davor)"])
-    CLOSED_Q{"alarm = CLEAR\n(automatisch: Auto-Close: Unsafe!)\nstatus == CLOSED?"}
+    START(["Trigger: close_action\nor wall_close button"])
+    PRE["PRE: drive_abort_open\nstop siren script, release_check_h1/h2\ndrive_prepare(-1) (impulse: stop pulse)\nmotor_open/open_2 OFF\npower_h1/h2 OFF, siren OFF\nif an open relay was on: wait 300 ms"]
+    ESTOP{"estop_locked or\nlimit switch conflict?"}
+    ABORT_E(["ABORT\nalarm = E-STOP ACTIVE\nor conflict text (no CLEAR before)"])
+    CLOSED_Q{"alarm = CLEAR\n(automatic: Auto-Close: Unsafe!)\nstatus == CLOSED?"}
     ABORT_C(["ABORT\nalready closed"])
     MP{"cfg_require_parked\n== ON?"}
     MP2{"mount_parked\n== true?"}
-    MP3{"Auto-Close (Watchdog) UND\ncfg_require_parked_auto_close\n== OFF?"}
-    BYPASS(["weiter\nalarm = Auto-Close: Unsafe!\n(mount NOT parked)"])
-    ABORT_MP(["ABORT\nalarm = ERROR: Mount Not Parked!\nstatus = vorheriger Status"])
-    SG["STEP 2: Safety Guard\n(identisch zu OPEN\nbut für close limits/travel_time)"]
-    S3["STEP 3: Warnsirene\n(identisch zu OPEN)"]
+    MP3{"automatic close (auto_close) AND\ncfg_require_parked_auto_close\n== OFF?"}
+    BYPASS(["continue\nalarm = Auto-Close: Unsafe!\n(mount NOT parked)"])
+    ABORT_MP(["ABORT\nalarm = ERROR: Mount Not Parked!\nstatus = previous status"])
+    SG["STEP 2: Safety Guard\n(as for OPEN,\nwith the close limits / travel times)"]
+    S3["STEP 3: warning siren\n(as for OPEN)"]
     S4["STEP 4\nroof_moving = true"]
     S5["STEP 5: start_motors_close\nstatus = Closing..."]
-    S6["STEP 6: wait_until\nH1-limit UND H2-limit erreicht\noder Timeout"]
-    S7["STEP 7: Stop\nmotor_close/close_2 OFF\npower_h1/h2 OFF"]
-    E1{"Keine Limits\nkonfiguriert?"}
-    E2{"Endschalter zu\n(roro_limit_close_h1/h2)\n== true?"}
+    S6["STEP 6: wait_until\nH1 limit AND H2 limit reached\nor timeout"]
+    S7["STEP 7: stop\ndrive_finish, stop release_check_h1/h2\nmotor_close/close_2 OFF\nafter Power Relay Delay:\npower_h1/h2 OFF"]
+    E1{"No limits\nconfigured?"}
+    E2{"close limit\n(roro_limit_close_h1/h2)\n== true?"}
     OK(["status = CLOSED\nposition = 0.0"])
-    ERR(["alarm = ERROR: Limit Not Reached!\nstatus = STOPPED\nAuto-Close: drive_fault = true"])
+    ERR(["alarm = ERROR: Limit Not Reached!\nstatus = STOPPED\nauto-close: drive_fault = true"])
 
     START --> PRE --> ESTOP
-    ESTOP -->|ja| ABORT_E
-    ESTOP -->|nein| CLOSED_Q
-    CLOSED_Q -->|ja| ABORT_C
-    CLOSED_Q -->|nein| MP
-    MP -->|nein| SG
-    MP -->|ja| MP2
-    MP2 -->|ja| SG
-    MP2 -->|nein| MP3
-    MP3 -->|ja| BYPASS
-    MP3 -->|nein| ABORT_MP
+    ESTOP -->|yes| ABORT_E
+    ESTOP -->|no| CLOSED_Q
+    CLOSED_Q -->|yes| ABORT_C
+    CLOSED_Q -->|no| MP
+    MP -->|no| SG
+    MP -->|yes| MP2
+    MP2 -->|yes| SG
+    MP2 -->|no| MP3
+    MP3 -->|yes| BYPASS
+    MP3 -->|no| ABORT_MP
     BYPASS --> SG
     SG --> S3 --> S4 --> S5 --> S6 --> S7
     S7 --> E1
-    E1 -->|ja: Timeout = Erfolg| OK
-    E1 -->|nein| E2
-    E2 -->|ja| OK
-    E2 -->|nein| ERR
+    E1 -->|yes: timeout = success| OK
+    E1 -->|no| E2
+    E2 -->|yes| OK
+    E2 -->|no| ERR
 ```
 
 ---
 
-## 4. Sub-Sequenz: `start_motors_open` / `start_motors_close`
+## 4. Sub-sequence: `start_motors_open` / `start_motors_close`
 
-Der Antrieb ist ein **Modul**, das `roro-config.yaml` (`drive: relay | impulse`) per Dateiname einbindet:
-`esphome-roro/core/drive_relay.yaml` oder `drive_impulse.yaml`. Beide definieren `start_motors_open/close` (nur
-der jeweilige Zweig des Diagramms unten) und sechs **Hooks**, die Sequenzen und `stop_all_motors` aufrufen, ohne
-den Antrieb zu kennen:
+The drive is a **module** that `roro.yaml` includes by file name, from the key `drive: relay | impulse` in
+`roro-config.yaml`: `esphome-roro/core/drive_relay.yaml` or `drive_impulse.yaml`. Both define
+`start_motors_open/close` (only the respective branch of the diagram below) and six **hooks** that the sequences and
+`stop_all_motors` call without knowing the drive:
 
-| Hook | Relais-Antrieb | Impuls-Antrieb |
+| Hook | Relay drive | Impulse drive |
 |---|---|---|
-| `drive_abort_open` / `drive_abort_close` | bricht `start_motors_*` ab (z. B. in der Stagger-Wartezeit) | zusätzlich die laufenden Impuls-Scripts dieser Richtung |
-| `drive_prepare(new_dir)` | nichts | Stopp-Impuls, wenn der Antrieb in die Gegenrichtung läuft (siehe Abschnitt 12) |
-| `drive_stop` | nichts | Stopp-Impuls für laufende Hälften (Stop, E-STOP) |
-| `drive_finish` | nichts | vergisst die gemerkten Fahrtrichtungen (Ende einer Sequenz) |
-| `drive_not_moving(half)` | nichts | vergisst die Fahrtrichtung der Hälfte, deren Endschalter nicht freigegeben hat (kein Stopp-Impuls, er würde den Antrieb starten) |
+| `drive_abort_open` / `drive_abort_close` | aborts `start_motors_*` (e.g. in the stagger delay) | also the running impulse scripts of this direction |
+| `drive_prepare(new_dir)` | nothing | stop pulse if the drive runs in the opposite direction (see section 12) |
+| `drive_stop` | nothing | stop pulse for running halves (Stop, E-STOP) |
+| `drive_finish` | nothing | forgets the remembered travel directions (end of a sequence) |
+| `drive_not_moving(half)` | nothing | forgets the travel direction of the half whose limit switch did not release (no stop pulse, it would start the drive) |
 
-Beide Module starten außerdem `release_check_h1` / `h2` (Abschnitt 8), sobald der Antrieb einer Hälfte anläuft.
+Both modules also start `release_check_h1` / `h2` (section 8) as soon as the drive of a half starts.
 
-`stop_all_motors` und die PRE-STEPs der Sequenzen rufen `drive_abort_*` auf: Ein Stopp während der
-Stagger-Wartezeit bricht damit auch den Start der zweiten Hälfte ab (vorher lief `start_motors_*` nach dem Stopp
-weiter und schaltete die zweite Hälfte an).
+`stop_all_motors` (both directions) and the PRE-STEP of a sequence (the opposite direction) call `drive_abort_*`: a
+stop during the stagger delay thus also aborts the start of the second half (before, `start_motors_*` ran on after
+the stop and switched the second half on).
 
 ```mermaid
 flowchart TD
     START(["start_motors_open"])
-    CM{"drive (Modul)?"}
-    DR_H1["logical_power_h1 ON\ndelay: power_on_delay × 1000 ms\nlogical_motor_open ON"]
-    IMP_H1["impulse_open_h1 ausführen\nwarte bis abgeschlossen"]
+    CM{"drive (module)?"}
+    DR_H1["logical_power_h1 ON\ndelay: Power Relay Delay\nlogical_motor_open ON"]
+    IMP_H1["run impulse_open_h1\nwait until finished"]
     STAG{"roof_mode ==\ndual_stagger?"}
     DELAY["delay: stagger_delay × 1000 ms"]
     H2CHECK{"roof_mode ==\nsingle?"}
-    DONE1(["fertig\n(H2 übersprungen)"])
-    CM2{"drive (Modul)?"}
-    DR_H2["logical_power_h2 ON\ndelay: power_on_delay × 1000 ms\nlogical_motor_open_2 ON"]
-    IMP_H2["impulse_open_h2 ausführen\nwarte bis abgeschlossen"]
-    DONE2(["fertig"])
+    DONE1(["done\n(H2 skipped)"])
+    CM2{"drive (module)?"}
+    DR_H2["logical_power_h2 ON\ndelay: Power Relay Delay\nlogical_motor_open_2 ON"]
+    IMP_H2["run impulse_open_h2\nwait until finished"]
+    DONE2(["done"])
 
     START --> CM
     CM -->|relay| DR_H1
     CM -->|impulse| IMP_H1
     DR_H1 --> STAG
     IMP_H1 --> STAG
-    STAG -->|ja| DELAY --> H2CHECK
-    STAG -->|nein| H2CHECK
-    H2CHECK -->|ja| DONE1
-    H2CHECK -->|nein: dual_sync / dual_stagger| CM2
+    STAG -->|yes| DELAY --> H2CHECK
+    STAG -->|no| H2CHECK
+    H2CHECK -->|yes| DONE1
+    H2CHECK -->|no: dual_sync / dual_stagger| CM2
     CM2 -->|relay| DR_H2
     CM2 -->|impulse| IMP_H2
     DR_H2 --> DONE2
     IMP_H2 --> DONE2
 ```
 
-> `start_motors_close` ist identisch, aber mit `logical_motor_close` / `impulse_close_h1/h2`.
-> Auf das Power-Relais wird nur bei einer Hälfte gewartet, bei der `relay_power_hN` verdrahtet ist (`roro_has_power_hN`).
+> `start_motors_close` is identical, but with `logical_motor_close` / `impulse_close_h1/h2`.
+> The power relay delay is only waited for on a half that has `relay_power_hN` wired (`roro_has_power_hN`).
 
 ---
 
-## 5. Antrieb `relay` (H-Brücke)
+## 5. Drive `relay` (H-bridge)
 
-Motor bleibt EIN bis Schritt 7 der Hauptsequenz ihn abschaltet.
-`power_relay` = optionales Schütz/Spannungsversorgung vor den Richtungsrelais.
+The motor stays ON until step 7 of the main sequence (or `stop_all_motors`) switches it off.
+`power_relay` = optional contactor / power supply in front of the direction relays.
 
 ```mermaid
 sequenceDiagram
@@ -295,23 +300,24 @@ sequenceDiagram
     Note over Seq: STEP 5: start_motors_open
     Seq->>PH1: turn_on
     PH1->>R: turn_on (power relay)
-    Note over Seq: delay power_on_delay × 1000 ms
+    Note over Seq: delay Power Relay Delay
     Seq->>MO: turn_on
     MO->>R: turn_on (open relay)
-    Note over Seq: STEP 6: wait_until limit ODER timeout
+    Note over Seq: STEP 6: wait_until limit OR timeout
     Note over Seq: STEP 7: stop
     Seq->>MO: turn_off
     MO->>R: turn_off
+    Note over Seq: delay Power Relay Delay
     Seq->>PH1: turn_off
     PH1->>R: turn_off
 ```
 
 ---
 
-## 6. Antrieb `impulse` (Pulse-Paar und Toggle)
+## 6. Drive `impulse` (pulse pair and toggle)
 
-Motor erhält nur einen kurzen Impuls. Der Motor läuft danach per eigenem Mechanismus
-(Garagentor-Steuerung) und stoppt selbst am Endanschlag.
+The motor only gets a short pulse. The motor then runs by its own mechanism
+(garage door controller) and stops by itself at the end stop.
 
 ```mermaid
 sequenceDiagram
@@ -324,7 +330,7 @@ sequenceDiagram
     Seq->>IMP: script.execute
     IMP->>PH1: turn_on
     PH1->>R: turn_on (power relay)
-    Note over IMP: delay power_on_delay × 1000 ms
+    Note over IMP: delay Power Relay Delay
     IMP->>MO: turn_on
     MO->>R: turn_on (direction relay)
     Note over IMP: delay impulse_duration_h1 ms (100–2000 ms)
@@ -332,65 +338,65 @@ sequenceDiagram
     MO->>R: turn_off
     IMP->>PH1: turn_off
     PH1->>R: turn_off
-    Note over Seq: wait_until impulse_open_h1 fertig
-    Note over Seq: Danach: STEP 6 wartet auf Limit-Schalter
+    Note over Seq: wait_until impulse_open_h1 finished
+    Note over Seq: Then: STEP 6 waits for the limit switch
 ```
 
-**Pulse-Paar vs. Toggle:**
+**Pulse pair vs. toggle:**
 
-| Verdrahtung | `logical_motor_open` | `logical_motor_close` |
+| Wiring | `logical_motor_open` | `logical_motor_close` |
 |---|---|---|
-| Toggle: `relay_open_hN == relay_close_hN` | → gleiches `phys_relay_X` (Toggle-Taste) | → gleiches `phys_relay_X` (Toggle-Taste) |
-| Paar: `relay_open_hN != relay_close_hN` | → eigenes `phys_relay_X` (Open-Taste) | → eigenes `phys_relay_Y` (Close-Taste) |
+| Toggle: `relay_open_hN == relay_close_hN` | → same `phys_relay_X` (toggle button) | → same `phys_relay_X` (toggle button) |
+| Pair: `relay_open_hN != relay_close_hN` | → own `phys_relay_X` (open button) | → own `phys_relay_Y` (close button) |
 
-Die Logik selbst unterscheidet nicht zwischen beiden: es ist reine Verdrahtung in `roro-config.yaml`. Ein Toggle ist nur mit `drive: impulse` erlaubt (sonst bricht `checks.yaml` ab).
+The logic itself does not distinguish between the two: it is pure wiring in `roro-config.yaml`. A toggle is only allowed with `drive: impulse` (otherwise `checks.yaml` stops the build).
 
 ---
 
-## 7. Dach-Modus: `single` vs. `dual_sync` vs. `dual_stagger`
+## 7. Roof mode: `single` vs. `dual_sync` vs. `dual_stagger`
 
 ```mermaid
 flowchart LR
     subgraph single ["roof_mode = single"]
-        s1["H1 Motor starten"]
-        s2["Warte auf H1-Limit\nTimeout: t_h1"]
+        s1["Start H1 motor"]
+        s2["Wait for H1 limit\nTimeout: t_h1"]
         s1 --> s2
     end
 
     subgraph dual_sync ["roof_mode = dual_sync"]
-        d1["H1 Motor starten"]
-        d2["H2 Motor starten\n(sofort)"]
-        d3["Warte auf H1 UND H2 Limit\nTimeout: max(t_h1, t_h2), mind. 5s"]
+        d1["Start H1 motor"]
+        d2["Start H2 motor\n(right after H1)"]
+        d3["Wait for H1 AND H2 limit\nTimeout: max(t_h1, t_h2), min. 5s"]
         d1 --> d2 --> d3
     end
 
     subgraph dual_stagger ["roof_mode = dual_stagger"]
-        t1["H1 Motor starten"]
+        t1["Start H1 motor"]
         t2["delay: stagger_delay s"]
-        t3["H2 Motor starten"]
-        t4["Warte auf H1 UND H2 Limit\nTimeout: max(t_h1 − stagger, t_h2), mind. 5s"]
+        t3["Start H2 motor"]
+        t4["Wait for H1 AND H2 limit\nTimeout: max(t_h1 − stagger, t_h2), min. 5s"]
         t1 --> t2 --> t3 --> t4
     end
 ```
 
 ---
 
-## 8. Limit-Auswertung (`roro_limit_open_h1` usw.)
+## 8. Limit evaluation (`roro_limit_open_h1` etc.)
 
-Kein Polling und keine zwischengespeicherten Werte: Die Limit-Sensoren (`logical_limit_*`) sind `copy`-Sensoren der
-Eingänge und folgen jeder Änderung sofort (bei `nc_inputs` invertiert). Wer den Zustand braucht (Sequenzen STEP 6
-und 8, Cover-Lambda, Stopp-Impuls), rechnet ihn mit den Funktionen aus `roro_limits.h` direkt aus den Sensor-Werten
-aus, also immer mit dem aktuellen Stand.
+No polling and no cached values: the limit sensors (`logical_limit_*`) are `copy` sensors of the inputs and follow
+every change at once (inverted with `nc_inputs`). Whoever needs the state (sequences STEP 6 and 8, cover lambda, stop
+pulse, manual switches) computes it with the functions from `roro_limits.h` directly from the sensor values, so always
+with the current state.
 
 ```mermaid
 flowchart LR
     P["logical_limit_open\n(primary)"]
     A["logical_limit_open_aux\n(aux)"]
     LOGIC{"limit_logic_open"}
-    OUT1["Endschalter offen\n= primary"]
-    OUT2["Endschalter offen\n= aux"]
-    OUT3["Endschalter offen\n= primary OR aux"]
-    OUT4["Endschalter offen\n= primary AND aux"]
+    OUT1["open limit\n= primary"]
+    OUT2["open limit\n= aux"]
+    OUT3["open limit\n= primary OR aux"]
+    OUT4["open limit\n= primary AND aux"]
 
     P --> LOGIC
     A --> LOGIC
@@ -400,320 +406,333 @@ flowchart LR
     LOGIC -->|and| OUT4
 ```
 
-> Gleiches Prinzip für `roro_limit_close_h1` und alle H2-Varianten, alle über `roro_limit()`
+> The same principle applies to `roro_limit_close_h1` and all H2 variants, all through `roro_limit()`
 > (`esphome-roro/core/roro_limits.h`).
 >
-> **Nicht verdrahtete Schalter zählen nicht mit:** Ist der Aux-Schalter `none`, entscheidet allein der primäre
-> Schalter (egal welche Logik); ist der primäre `none` und nur der Aux verdrahtet, entscheidet der Aux. Erst wenn
-> beide verdrahtet sind, gilt die Logik `primary`/`aux`/`or`/`and`. Ein nicht verdrahteter Schalter ist ein
-> Platzhalter, der nie "am Limit" meldet.
+> **Unwired switches do not take part:** If the aux switch is `none`, the primary switch alone decides (whatever the
+> logic); if the primary is `none` and only the aux is wired, the aux decides. Only when both are wired does the logic
+> `primary`/`aux`/`or`/`and` apply. An unwired switch is a stand-in that never reports "at the limit".
 
-### Endschalter-Überwachung
+### Limit switch monitoring
 
-Drei Prüfungen ergänzen den Fahrzeit-Timeout (STEP 6/8):
+Three checks complement the travel time timeout (STEP 6/8):
 
-- **Freigabe (`release_check_h1` / `h2`):** Das Antriebsmodul startet das Script, sobald der Antrieb einer Hälfte
-  anläuft (Relais an bzw. Startimpuls). Es merkt sich, welche Schalter der Startposition an sind (Öffnen: die
-  Zu-Schalter; Bit 1 primär, Bit 2 aux in `release_mask_h*`), und wartet `cfg_limit_release_time` darauf, dass sie
-  freigeben. Bleibt einer an: `drive_fault = true`, Hook `drive_not_moving(half)` (Impulsantrieb: kein Stopp-Impuls
-  für die Hälfte, die nicht angelaufen ist), `stop_all_motors`, Alarm `ERROR: <Schalter> Not Released!`. Der
-  Watchdog startet keine automatische Fahrt, solange `drive_fault` gesetzt ist; `request_move` ohne `auto_close`
-  (Cover, Wandtaster) löscht es. Gestoppt wird das Script von `stop_all_motors`, im PRE-STEP und in STEP 7. Eine
-  automatische Schließfahrt, die mit `Limit Not Reached` endet, setzt `drive_fault` ebenfalls (STEP 8).
-- **Auf und Zu gleichzeitig (`limits_changed`):** Jeder verdrahtete Endschalter ruft bei jeder Änderung (und mit
-  seinem ersten Zustand nach dem Boot) `limits_changed` auf. Sind ein Auf- und ein Zu-Schalter derselben Hälfte an,
-  steht die Hälfte in `limit_conflict` (0 = keine). Eine laufende Sequenz stoppt, der PRE-STEP verweigert jede
-  Fahrt, das Cover-Lambda meldet `INTERMEDIATE` (Position unbekannt).
-- **Änderung im Ruhezustand (`limits_changed`, nur `drive: relay`):** Ändert sich ein Schalter, obwohl keine
-  Sequenz läuft und kein Motor-Schalter an ist, gehen Motoren und Leistungsrelais aus, Alarm
-  `ERROR: <Schalter> Changed While Idle!`. Nicht in den ersten 5 s nach dem Boot (`boot_ms`), nicht in den 3 s nach
-  einer Bewegung (`last_motion_ms`, ein 250-ms-Intervall) und nicht bei der Änderung, die einen Konflikt beendet.
-  Die Drift-Warnung des Cover-Lambdas überschreibt keinen `ERROR`-Alarm.
+- **Release (`release_check_h1` / `h2`):** The drive module starts the script as soon as the drive of a half
+  starts (relay on or start pulse). It remembers which switches of the start position are on (opening: the
+  close switches; bit 1 primary, bit 2 aux in `release_mask_h*`) and waits `Limit Release Time`
+  (`cfg_limit_release_time`, 0 = no check) for them to release. If one stays on: `drive_fault = true`, hook
+  `drive_not_moving(half)` (impulse drive: no stop pulse for the half that did not start), `stop_all_motors`, alarm
+  `ERROR: <switch> Not Released!` (not while the E-STOP lock is set). The watchdog starts no automatic movement while
+  `drive_fault` is set; `request_move` without `auto_close` (cover, wall button) and a reboot clear it. The script is
+  stopped by `stop_all_motors`, in the PRE-STEP and in STEP 7. An automatic close that ends with `Limit Not Reached`
+  sets `drive_fault` as well (STEP 8).
+- **Open and close at the same time (`limits_changed`):** Every wired limit switch calls `limits_changed` on every
+  change (and with its first state after boot). If an open and a close switch of the same half are on, the half is
+  in `limit_conflict` (0 = none, otherwise the half). A running sequence stops, the alarm shows
+  `ERROR: Limit Open and Close Active!` (with two halves `ERROR: Limit Open and Close Active (Half N)!`; not while the
+  E-STOP lock is set), the PRE-STEP refuses every movement, the cover lambda reports `INTERMEDIATE` (position unknown).
+- **Change while idle (`limits_changed`, `drive: relay` only):** If a switch changes although no sequence runs and
+  no motor switch is on, motors and power relays go off, alarm `ERROR: <switch> Changed While Idle!` (not while the
+  E-STOP lock is set). Not in the first 5 s after boot (`boot_ms`), not in the 3 s after a movement (`last_motion_ms`,
+  a 250 ms interval) and not on the change that ends a conflict. The drift warning of the cover lambda does not
+  overwrite an `ERROR` alarm.
 
 ---
 
-## 9. Unsafe Input: Arm/Cooldown
+## 9. Unsafe input: arm/cooldown
 
-Jeder verdrahtete Unsafe-Eingang (`input_unsafe_N`) ist ein `copy`-Sensor mit zwei Filtern; der Sensor
-`Unsafe Input N` zeigt den **scharfen** Zustand. `raw` = Eingang nach NC-Inversion.
+Every wired unsafe input (`input_unsafe_N`) is a `copy` sensor with two time filters; the sensor
+`Unsafe Input N` shows the **armed** state. `raw` = input after NC inversion.
 
-* `delayed_on` = `Unsafe N Arm Delay`: `raw` muss so lange **ununterbrochen** aktiv sein, bevor der Sensor `true` wird.
-  Fällt `raw` vorher weg, beginnt die Zeit von vorn.
-* `delayed_off` = `Unsafe N Cooldown`: nach dem Wegfall von `raw` bleibt der Sensor so lange `true`; kehrt `raw` zurück,
-  beginnt die Zeit von vorn.
+* `delayed_on` = `Unsafe N Arm Delay`: `raw` has to be active **without interruption** for this time before the sensor becomes `true`.
+  If `raw` drops earlier, the time starts again.
+* `delayed_off` = `Unsafe N Cooldown`: after `raw` drops, the sensor stays `true` for this time; if `raw` returns,
+  the time starts again.
 
 ```mermaid
 stateDiagram-v2
     [*] --> UNARMED
 
     UNARMED --> UNARMED : raw = false
-    UNARMED --> ARMING : raw = true\nTimer arm_delay startet
+    UNARMED --> ARMING : raw = true\ntimer arm_delay starts
 
-    ARMING --> UNARMED : raw = false\nTimer verworfen
-    ARMING --> ARMED : arm_delay abgelaufen\nsensor = true
+    ARMING --> UNARMED : raw = false\ntimer discarded
+    ARMING --> ARMED : arm_delay elapsed\nsensor = true
 
     ARMED --> ARMED : raw = true
-    ARMED --> COOLING : raw = false\nTimer cooldown startet
+    ARMED --> COOLING : raw = false\ntimer cooldown starts
 
-    COOLING --> ARMED : raw = true\nTimer verworfen
-    COOLING --> UNARMED : cooldown abgelaufen\nsensor = false
+    COOLING --> ARMED : raw = true\ntimer discarded
+    COOLING --> UNARMED : cooldown elapsed\nsensor = false
 ```
 
-> Die Delays sind Betriebswerte und werden bei jedem Signalwechsel neu gelesen. Nach dem Booten meldet der Sensor sofort
-> `false` ("nicht scharf") statt "unbekannt"; ein Signal, das schon beim Booten aktiv ist, wird nach der Arm-Zeit scharf.
-> Ein nicht verdrahteter Eingang ist ein Platzhalter, der nie scharf wird.
+> The delays are operating values and are read again on every signal change. After boot the sensor reports `false`
+> ("not armed") at once instead of "unknown"; a signal that is already active at boot becomes armed after the arm delay.
+> An unwired input is a stand-in that never becomes armed.
 
-**Override** (`core/slots/unsafe_override.yaml`, nur mit mindestens einem verdrahteten Unsafe-Eingang): Solange der Schalter
-`Unsafe Inputs Override` an ist, übergehen STEP 1 (Öffnen), `unsafe_armed` und der Watchdog die scharfen Eingänge; die Sensoren zeigen weiter
-den echten Zustand, E-STOP, Endschalter-Prüfungen und Mount Parked gelten weiter. Beim Einschalten wird das Ende gesetzt
-(`millis()` + `Unsafe Override Duration` in Minuten); ein Intervall von 1 s schaltet ihn danach aus und zählt
-`Unsafe Override Remaining` herunter (veröffentlicht nur bei einer Änderung). Eine geänderte Dauer gilt ab dem nächsten
-Einschalten. Nach einem Neustart ist er aus (`ALWAYS_OFF`). `Alarm Status` bleibt unberührt, weil Safety-Regeln auf
-„nicht `CLEAR`" sonst für die ganze Zeit unsafe melden würden. In der Simulation ist eine Minute eine Sekunde
-(Build-Flag `RORO_MINUTE_MS`).
+**Override** (`core/slots/unsafe_override.yaml`, only with at least one wired unsafe input): While the switch
+`Unsafe Inputs Override` is on, STEP 1 (opening), `unsafe_armed` and the watchdog ignore the armed inputs; the sensors
+keep showing the real state, and the E-STOP, the limit switch checks and Mount Parked still apply. Switching it on sets
+the end (`millis()` + `Unsafe Override Duration` in minutes); an interval of 1 s then switches it off and counts
+`Unsafe Override Remaining` down (published only when it changes). A changed duration applies from the next
+switch-on. After a restart it is off (`ALWAYS_OFF`). `Alarm Status` is left alone, because safety rules on
+"not `CLEAR`" would otherwise report unsafe for the whole time. In the simulation one minute is one second
+(build flag `RORO_MINUTE_MS`).
 
 ---
 
-## 10. Unsafe: während des Öffnens und bei stehendem Dach
+## 10. Unsafe: while opening and while the roof stands
 
-Drei Auswahlfelder (`core/slots/cfg_unsafe.yaml`, nur mit mindestens einem verdrahteten Unsafe-Eingang, sonst interne
-Platzhalter mit dem Standard) sagen, was ein scharfer Eingang tut:
+Three selects (`core/slots/cfg_unsafe.yaml`, only with at least one wired unsafe input, otherwise internal
+stand-ins with the default) say what an armed input does:
 
-| Feld | Optionen (Standard zuerst) | Wo |
+| Select | Options (default first) | Where |
 |---|---|---|
-| `Unsafe Before Opening` | `allow`, `prevent` | STEP 1 der Öffnen-Sequenz (Abschnitt 2) |
-| `Unsafe While Opening` | `continue`, `stop`, `close` | `unsafe_armed`, beim Scharfwerden während einer Öffnen-Sequenz |
-| `Unsafe While Open` | `nothing`, `close`, `close_if_fully_open` | `unsafe_while_open`, alle 5 s und beim Scharfwerden |
+| `Unsafe Before Opening` | `allow`, `prevent` | STEP 1 of the open sequence (section 2) |
+| `Unsafe While Opening` | `continue`, `stop`, `close` | `unsafe_armed`, on arming during an open sequence |
+| `Unsafe While Open` | `nothing`, `close`, `close_if_fully_open` | `unsafe_while_open`, every 5 s and on arming |
 
-Jeder Unsafe-Eingang ruft beim Scharfwerden (`on_press` nach der Arm-Zeit, `slots/unsafe.yaml`) `unsafe_armed` auf. Nur
-das Scharfwerden zählt: Ein Eingang, der schon beim Start des Öffnens scharf war, dreht das Dach nicht um
-(`Unsafe Before Opening: allow` hat das Öffnen erlaubt).
+Every unsafe input calls `unsafe_armed` when it becomes armed (`on_press` after the arm delay, `slots/unsafe.yaml`).
+Only the arming counts: an input that was armed already when the opening started does not turn the roof back
+(`Unsafe Before Opening: allow` let it open).
 
 ```mermaid
 flowchart TD
-    ARM(["unsafe_input_N wird scharf"])
-    OV{"Unsafe Inputs\nOverride an?"}
-    SEQ{"sequence_move läuft\nUND seq_dir > 0?"}
+    ARM(["unsafe_input_N becomes armed"])
+    OV{"Unsafe Inputs\nOverride on?"}
+    SEQ{"sequence_move running\nAND seq_dir > 0?"}
     ACT{"Unsafe While Opening?"}
-    MOV{"roof_moving?\n(Motoren laufen)"}
-    CONT(["weiter bis OPEN\n(danach Unsafe While Open)"])
+    MOV{"roof_moving?\n(motors running)"}
+    CONT(["on to OPEN\n(then Unsafe While Open)"])
     STOP(["stop_all_motors\nalarm = ERROR: Unsafe Condition!"])
-    REV(["request_move(close, auto_close)\nPRE-STEP kehrt um (300 ms)\nalarm = Auto-Close: Unsafe!"])
-    CANCEL(["unsafe_cancel_opening:\nSequenz + Sirene stoppen,\nStatus = vor dem Pre-Check,\nalarm = ERROR: Unsafe Condition!"])
-    WASC{"close UND Dach war\nnicht CLOSED?"}
-    WO(["unsafe_while_open\nsofort prüfen"])
-    NOP(["nichts"])
+    REV(["request_move(close, auto_close)\nPRE-STEP reverses (300 ms)\nalarm = Auto-Close: Unsafe!"])
+    CANCEL(["unsafe_cancel_opening:\nstop sequence + siren,\nstatus = before the pre-check,\nalarm = ERROR: Unsafe Condition!"])
+    WASC{"close AND roof was\nnot CLOSED?"}
+    WO(["unsafe_while_open\ncheck at once"])
+    NOP(["nothing"])
 
     ARM --> OV
-    OV -->|ja| NOP
-    OV -->|nein| SEQ
-    SEQ -->|nein| WO
-    SEQ -->|ja| ACT
+    OV -->|yes| NOP
+    OV -->|no| SEQ
+    SEQ -->|no| WO
+    SEQ -->|yes| ACT
     ACT -->|continue| CONT
     ACT -->|stop / close| MOV
-    MOV -->|ja, stop| STOP
-    MOV -->|ja, close| REV
-    MOV -->|nein: Pre-Check / Warnzeit| CANCEL
+    MOV -->|yes, stop| STOP
+    MOV -->|yes, close| REV
+    MOV -->|no: pre-check / warning time| CANCEL
     CANCEL --> WASC
-    WASC -->|ja| REV
-    WASC -->|nein| NOP
+    WASC -->|yes| REV
+    WASC -->|no| NOP
 ```
 
-`unsafe_while_open` (Watchdog alle 5 s, und sofort aus `unsafe_armed`):
+`unsafe_while_open` (watchdog every 5 s, and at once from `unsafe_armed`):
 
 ```mermaid
 flowchart TD
-    TICK(["alle 5 Sekunden\noder Scharfwerden"])
+    TICK(["every 5 seconds\nor on arming"])
     A1{"Unsafe While Open\n== nothing?"}
-    A1B{"Unsafe Inputs Override an,\ndrive_fault (Endschalter nicht freigegeben,\nAuto-Close nicht angekommen),\nestop_locked oder limit_conflict?"}
-    A2{"roof_moving, sequence_move läuft\nODER status = Pre-Check... / Warning...\n/ Opening... / Closing...?"}
-    A2M{"ein Motor-Relais an?\n(Handschalter Motor Open/Close)"}
+    A1B{"Unsafe Inputs Override on,\ndrive_fault (limit switch not released,\nauto-close did not arrive),\nestop_locked or limit_conflict?"}
+    A2{"roof_moving, sequence_move running\nOR status = Pre-Check... / Warning...\n/ Opening... / Closing...?"}
+    A2M{"a motor relay on?\n(manual switch Motor Open/Close)"}
     A3{"status?"}
     A4{"Unsafe While Open\n== close?"}
     UCHK{"any unsafe_input_1..4\n== armed?"}
-    SKIP(["überspringen"])
-    AUTOCLOSE(["request_move(close, auto_close) ausführen\n(die Sequenz setzt alarm = Auto-Close: Unsafe!,\nein Fehler der Prüfungen ersetzt ihn)"])
+    SKIP(["skip"])
+    AUTOCLOSE(["run request_move(close, auto_close)\n(the sequence sets alarm = Auto-Close: Unsafe!,\nan error of the checks replaces it)"])
 
     TICK --> A1
-    A1 -->|ja| SKIP
-    A1 -->|nein| A1B
-    A1B -->|ja| SKIP
-    A1B -->|nein| A2
-    A2 -->|ja| SKIP
-    A2 -->|nein| A2M
-    A2M -->|ja| SKIP
-    A2M -->|nein| A3
+    A1 -->|yes| SKIP
+    A1 -->|no| A1B
+    A1B -->|yes| SKIP
+    A1B -->|no| A2
+    A2 -->|yes| SKIP
+    A2 -->|no| A2M
+    A2M -->|yes| SKIP
+    A2M -->|no| A3
     A3 -->|OPEN| UCHK
     A3 -->|CLOSED| SKIP
-    A3 -->|sonst: leer / INTERMEDIATE / STOPPED / ERROR| A4
-    A4 -->|nein: close_if_fully_open| SKIP
-    A4 -->|ja| UCHK
-    UCHK -->|nein| SKIP
-    UCHK -->|ja| AUTOCLOSE
+    A3 -->|otherwise: empty / INTERMEDIATE / STOPPED| A4
+    A4 -->|no: close_if_fully_open| SKIP
+    A4 -->|yes| UCHK
+    UCHK -->|no| SKIP
+    UCHK -->|yes| AUTOCLOSE
 ```
 
-> Die Handschalter `Motor Open/Close` übergehen die Unsafe-Eingänge (README, „Manual override“): Solange ein Motor-Relais
-> außerhalb einer Sequenz an ist, handelt `unsafe_while_open` nicht; nach dem Ausschalten prüft der nächste 5-s-Takt.
+> The manual switches `Motor Open/Close` bypass the unsafe inputs (README, "Manual override"): while a motor relay
+> is on outside a sequence, `unsafe_while_open` does not act; after it is switched off, the next 5 s tick checks.
 
 ---
 
-## 11. E-STOP Flow und Wandtaster
+## 11. E-STOP flow and wall buttons
 
-E-STOP und Wandtaster sind `copy`-Sensoren ihrer Eingänge (bei `nc_inputs` invertiert, "aktiv" heißt also immer
-"betätigt"). Sie reagieren sofort auf den Wechsel in den aktiven Zustand (`on_press`), nicht erst nach einem
-Polling-Takt.
+E-STOP and wall buttons are `copy` sensors of their inputs (inverted with `nc_inputs`, so "active" always means
+"pressed"). They react at once to the change to the active state (`on_press`), not only after a
+polling cycle.
 
 ```mermaid
 flowchart TD
-    ESIN(["logical_estop\nwird aktiv\n(auch beim Booten)"])
-    WBIN(["Wandtaster wird aktiv\n(nur im Betrieb, nicht beim Booten)"])
-    WBO(["request_move(open)\nauslösen"])
-    WBC(["request_move(close)\nauslösen"])
+    ESIN(["logical_estop\nbecomes active\n(also at boot)"])
+    WBIN(["wall button becomes active\n(only in operation, not at boot)"])
+    WBO(["trigger\nrequest_move(open)"])
+    WBC(["trigger\nrequest_move(close)"])
     ESTOP_ACT["estop_triggered:\nestop_locked = true\nstop_all_motors\nalarm = E-STOP ACTIVE\nstatus = STOPPED"]
-    LOCKED["Alle weiteren Open/Close-Anfragen\nblockiert (PRE-STEP-Check)"]
-    RESET{"Reset E-STOP\nButton gedrückt?"}
-    FREE{"E-STOP-Eingang\nnoch aktiv?\n(logical_estop.state)"}
-    REFUSED(["Reset abgelehnt\nalarm = E-STOP ACTIVE:\nrelease the E-STOP first"])
-    CLEARED(["estop_locked = false\nstatus = STOPPED\nNeuer Open/Close möglich"])
+    LOCKED["All further open/close requests\nblocked (PRE-STEP check)"]
+    RESET{"Reset E-STOP Lockout\nbutton pressed?"}
+    FREE{"E-STOP input\nstill active?\n(logical_estop.state)"}
+    REFUSED(["reset refused\nalarm = E-STOP ACTIVE:\nrelease the E-STOP first"])
+    CLEARED(["estop_locked = false\nstatus = STOPPED\nnew open/close possible"])
 
     ESIN --> ESTOP_ACT
     ESTOP_ACT --> LOCKED
     LOCKED --> RESET
     RESET --> FREE
-    FREE -->|ja| REFUSED
-    FREE -->|nein| CLEARED
+    FREE -->|yes| REFUSED
+    FREE -->|no| CLEARED
     WBIN -->|wall_open| WBO
     WBIN -->|wall_close| WBC
 ```
 
-> **NC-Verdrahtung:** Steht der Eingang in `nc_inputs`, gilt er als betätigt, wenn die Schleife **öffnet**
-> (Taster gedrückt, Drahtbruch oder beim Booten bereits offene Schleife). Die Entprellung (`delayed_on`) wirkt nur beim
-> Einschalten des rohen Eingangs, das Öffnen einer NC-Schleife wird also sofort erkannt. Nach dem Stopp folgt der
-> Status wieder den Endschaltern (Abschnitt 13), der Grund bleibt im Alarm (`E-STOP ACTIVE`), bis eine Sequenz ihn löscht.
+> **NC wiring:** If the input is in `nc_inputs`, it counts as pressed when the loop **opens**
+> (button pressed, wire broken or loop already open at boot). The debounce (`delayed_on`) only acts when the raw
+> input switches on, so the opening of an NC loop is detected at once. After the stop the status follows the limit
+> switches again (section 13); the reason stays in the alarm (`E-STOP ACTIVE`) until the next request after the reset
+> clears it.
 >
-> **Erster Zustand nach dem Booten:** Die Eingänge (`phys_input_N`) melden ihren ersten Zustand wie jede spätere Änderung
-> (`trigger_on_initial_state`), sonst würde ein Dach, das beim Booten auf dem Endschalter steht, nicht erkannt. Beim
-> E-STOP ist das gewollt: ein beim Booten betätigter E-STOP sperrt die Steuerung sofort. Ein beim Booten gehaltener
-> Wandtaster löst dagegen nichts aus.
+> **First state after boot:** The inputs (`phys_input_N`) report their first state like every later change
+> (`trigger_on_initial_state`), otherwise a roof that stands on its limit switch at boot would not be detected. For the
+> E-STOP this is intended: an E-STOP that is pressed at boot locks the controller at once. A wall button held at boot,
+> however, triggers nothing.
 >
-> **Erster Wert des Alarms:** `Alarm Status` hat nach dem Booten keinen Wert, bis etwas ihn setzt. `boot.yaml` setzt
-> ihn `debounce_limit_ms` + 1 s nach dem Boot (die Eingänge haben dann ihren ersten Zustand gemeldet), aber nur, wenn
-> er noch leer ist: `E-STOP ACTIVE` bei `estop_locked`, der Konflikt-Text bei `limit_conflict`, sonst `CLEAR`. Ein
-> E-STOP oder Konflikt beim Booten hat den Alarm vorher schon selbst gesetzt; ein `CLEAR` davor gibt es nicht.
+> **First value of the alarm:** `Alarm Status` has no value after boot until something sets it. `boot.yaml` sets it
+> `debounce_limit_ms` + 1 s after the boot (the inputs have reported their first state by then), but only if it is
+> still empty: `E-STOP ACTIVE` with `estop_locked`, the conflict text with `limit_conflict`, otherwise `CLEAR`. An
+> E-STOP or conflict at boot has already set the alarm itself before; there is no `CLEAR` before it.
 >
-> **Nicht verdrahteter E-STOP:** ein Platzhalter, der nie aktiv wird (der Reset-Button bleibt vorhanden).
+> **Unwired E-STOP:** a stand-in that never becomes active; the button `Reset E-STOP Lockout` does not exist then
+> (nothing can lock the controller).
 
 ---
 
 ## 12. `stop_all_motors`
 
-Aufgerufen von: Cover-Stop-Action, E-STOP Handler, PRE-STEP der Sequenzen (Gegenseite abbrechen).
+Called by: the cover stop action, the E-STOP handler (`estop_triggered`), the limit release check
+(`release_check_h1` / `h2`), a limit switch conflict during a sequence (`limits_changed`) and
+`Unsafe While Opening: stop` (`unsafe_armed`). The PRE-STEP of the sequences does not call it; it aborts the opposite
+direction itself (`drive_abort_*`).
 
 ```mermaid
 flowchart TD
     START(["stop_all_motors"])
-    SCRIPTS["script.stop:\nsequence_move\nsequence_warning_siren\nrelease_check_h1 / h2\nmanual_power_off\nHooks drive_abort_open / drive_abort_close\n(start_motors_*, bei Impuls auch impulse_*)"]
+    SCRIPTS["script.stop:\nsequence_move\nsequence_warning_siren\nrelease_check_h1 / h2\nmanual_power_off\nhooks drive_abort_open / drive_abort_close\n(start_motors_*, with impulse also impulse_*)"]
     RELAYS["switch.turn_off:\nmotor_open, motor_open_2\nmotor_close, motor_close_2\npower_h1, power_h2\nsiren"]
     FLAGS["roof_moving = false"]
-    STATUS{"Aktueller Status?"}
-    KEEP(["Status unverändert\n(OPEN / CLOSED / E-STOP ACTIVE)"])
+    STATUS{"Current status?"}
+    KEEP(["status unchanged\n(OPEN / CLOSED)"])
     SET_STOP(["status = STOPPED"])
     COVER["cover: current_operation = IDLE\npublish_state"]
-    IMP["Hook drive_stop\n(Relais-Antrieb: nichts, Impuls-Antrieb:\nimpulse_stop_h1 / h2 mit new_dir = 0)"]
+    IMP["hook drive_stop\n(relay drive: nothing, impulse drive:\nimpulse_stop_h1 / h2 with new_dir = 0)"]
 
     START --> SCRIPTS --> RELAYS --> FLAGS --> STATUS
-    STATUS -->|OPEN, CLOSED, E-STOP ACTIVE| KEEP
-    STATUS -->|sonst| SET_STOP
+    STATUS -->|OPEN, CLOSED| KEEP
+    STATUS -->|otherwise| SET_STOP
     KEEP --> COVER
     SET_STOP --> COVER
     COVER --> IMP
 ```
 
-### Stopp-Impuls bei Impulsantrieben (`impulse_stop_h1` / `h2`)
+### Stop pulse for impulse drives (`impulse_stop_h1` / `h2`)
 
-Gilt nur für `drive: impulse` (`drive_impulse.yaml`, Hooks `drive_prepare` und `drive_stop`). Ein Impulsantrieb fährt nach dem Startimpuls von selbst weiter, Relais ausschalten stoppt ihn also nicht. Jeder
-Startimpuls merkt sich die Fahrtrichtung der Hälfte (`impulse_dir_h1/h2`: 1 öffnet, -1 schließt). Der Stopp ist
-ein weiterer Impuls auf das Relais der laufenden Richtung (Toggle-Antrieb: dasselbe Relais), mit Power-Relais und
-Verzögerung wie beim Start, danach 500 ms Ruhe.
+Applies only to `drive: impulse` (`drive_impulse.yaml`, hooks `drive_prepare` and `drive_stop`). An impulse drive runs on by itself after the start pulse, so switching the relays off does not stop it. Every
+start pulse remembers the travel direction of the half (`impulse_dir_h1/h2`: 1 opens, -1 closes). The stop is
+another pulse on the relay of the running direction (toggle drive: the same relay), with power relay and
+delay as at the start, followed by 500 ms of rest.
 
-| Aufruf | `new_dir` | Wirkung |
+| Call | `new_dir` | Effect |
 |---|---|---|
-| `stop_all_motors` (Stop, E-STOP) | 0 | Impuls, wenn die Hälfte läuft |
-| PRE-STEP von `sequence_move` beim Öffnen (`dir = 1`) | 1 | Impuls nur, wenn die Hälfte **schließt** |
-| PRE-STEP von `sequence_move` beim Schließen (`dir = -1`) | -1 | Impuls nur, wenn die Hälfte **öffnet** |
+| `stop_all_motors` (Stop, E-STOP) | 0 | pulse if the half is running |
+| PRE-STEP of `sequence_move` when opening (`dir = 1`) | 1 | pulse only if the half is **closing** |
+| PRE-STEP of `sequence_move` when closing (`dir = -1`) | -1 | pulse only if the half is **opening** |
 
-Es wird **kein** Impuls gesendet, wenn die Hälfte schon am Endschalter steht (der Antrieb hält selbst an, ein Impuls
-würde einen Toggle-Antrieb wieder starten), wenn die Hälfte nicht gestartet wurde (z. B. Stagger-Wartezeit) oder
-nach einem Fahrzeit-Timeout ("Limit Not Reached", Antriebszustand unbekannt). Eine Sequenz löscht die gemerkten
-Richtungen in STEP 7. Das PRE-STEP stoppt einen Antrieb, der noch in die Gegenrichtung läuft, vor der Warnzeit:
-so kehrt auch ein Toggle-Antrieb um (Stopp-Impuls, dann Startimpuls), und ein Paar-Antrieb läuft nicht während der
-Warnzeit weiter.
+**No** pulse is sent when the half already stands on its limit switch (the drive stops by itself, a pulse
+would start a toggle drive again), when the half was not started (e.g. stagger delay) or
+after a travel time timeout ("Limit Not Reached", drive state unknown). A sequence clears the remembered
+directions in STEP 7. The PRE-STEP stops a drive that still runs in the opposite direction before the warning time:
+so a toggle drive also reverses (stop pulse, then start pulse), and a pair drive does not keep running during the
+warning time.
 
 ---
 
-## 13. Cover Position Lambda (kontinuierliche Auswertung)
+## 13. Cover Position Lambda (continuous evaluation)
 
-Bestimmt die in Home Assistant angezeigte Position.
-Läuft **nur** wenn keine aktive Bewegung stattfindet.
+Determines the position shown in Home Assistant.
+Acts **only** when no movement is active.
 
 ```mermaid
 flowchart TD
-    START(["Cover Lambda\nkontinuierlich"])
-    MOVING{"status == Opening..\nClosing..\nWarning..\nPre-Check..?"}
-    SKIP(["return {} — keine Änderung\nSequenz-publish_state ist Source of Truth"])
-    LIM_C{"Endschalter zu H1\n(dual: UND H2) == true?"}
-    POS0(["position = CLOSED = 0.0\nstatus = CLOSED (falls anders)"])
-    LIM_O{"Endschalter offen H1\n(dual: UND H2) == true?"}
-    POS1(["position = OPEN = 1.0\nstatus = OPEN (falls anders)"])
-    NOLIM_C{"Keine Close-Limits\nverdrahtet UND\nstatus == CLOSED?"}
-    NOLIM_O{"Keine Open-Limits\nverdrahtet UND\nstatus == OPEN?"}
-    DRIFT{"Drift-Erkennung:\nStatus war OPEN/CLOSED\naber kein Limit aktiv\n(Warnung nicht, solange ein Motorrelais der Gegenrichtung\nan ist oder in den 3 s danach: last_open_ms / last_close_ms;\nein Endschalter, der direkt nach der Ankunft abfällt, warnt)"}
+    START(["Cover lambda\ncontinuous"])
+    MOVING{"status == Opening... /\nClosing... / Warning... /\nPre-Check...?"}
+    SKIP(["return {} — no change\npublish_state of the sequence is the source of truth"])
+    CONF{"limit_conflict?\n(open and close switch\nof one half on)"}
+    LIM_C{"close limit H1\n(dual: AND H2) == true?"}
+    POS0(["position = CLOSED = 0.0\nstatus = CLOSED (if different)"])
+    LIM_O{"open limit H1\n(dual: AND H2) == true?"}
+    POS1(["position = OPEN = 1.0\nstatus = OPEN (if different)"])
+    NOLIM_C{"No close limits\nwired AND\nstatus == CLOSED?"}
+    NOLIM_O{"No open limits\nwired AND\nstatus == OPEN?"}
+    DRIFT{"Drift detection:\nstatus was OPEN/CLOSED\nbut no limit active\n(no warning while a motor relay of the opposite direction\nis on or in the 3 s after a movement that way: last_open_ms / last_close_ms,\nnor while the E-STOP lock or an ERROR alarm is set;\na limit switch that drops right after the arrival warns)"}
     WARN1(["alarm = WARNING: Roof drifted from OPEN limit!\nstatus = INTERMEDIATE\nposition = 0.5"])
     WARN2(["alarm = WARNING: Roof drifted from CLOSE limit!\nstatus = INTERMEDIATE\nposition = 0.5"])
     INT(["status = INTERMEDIATE\nposition = 0.5"])
 
     START --> MOVING
-    MOVING -->|ja| SKIP
-    MOVING -->|nein| LIM_C
-    LIM_C -->|ja| POS0
-    LIM_C -->|nein| LIM_O
-    LIM_O -->|ja| POS1
-    LIM_O -->|nein| NOLIM_C
-    NOLIM_C -->|ja| POS0
-    NOLIM_C -->|nein| NOLIM_O
-    NOLIM_O -->|ja| POS1
-    NOLIM_O -->|nein| DRIFT
-    DRIFT -->|status war OPEN| WARN1
-    DRIFT -->|status war CLOSED| WARN2
-    DRIFT -->|STOPPED oder leer| INT
+    MOVING -->|yes| SKIP
+    MOVING -->|no| CONF
+    CONF -->|yes| INT
+    CONF -->|no| LIM_C
+    LIM_C -->|yes| POS0
+    LIM_C -->|no| LIM_O
+    LIM_O -->|yes| POS1
+    LIM_O -->|no| NOLIM_C
+    NOLIM_C -->|yes| POS0
+    NOLIM_C -->|no| NOLIM_O
+    NOLIM_O -->|yes| POS1
+    NOLIM_O -->|no| DRIFT
+    DRIFT -->|status was OPEN| WARN1
+    DRIFT -->|status was CLOSED| WARN2
+    DRIFT -->|STOPPED or empty| INT
 ```
 
-> **Der Status folgt den Endschaltern.** Ist ein Endschalter aktiv (in den Zwei-Hälften-Modi beide Hälften), setzt
-> das Lambda den Status auf "OPEN" bzw. "CLOSED", auch nach einem Neustart (Status vorher leer), nach einem Stopp
-> oder E-STOP am Endschalter, nach einem abgebrochenen Ablauf oder wenn das Dach von Hand bewegt wurde. Die
-> Override-Buttons ("Mark Roof as OPEN/CLOSED") gibt es deshalb nur ohne Endschalter für ihre Richtung
-> (`slots/override_button.yaml`, eingebunden in `roro.yaml`). Ohne Endschalter lässt sich der
-> Zustand nach einem Neustart nicht ermitteln (Status "INTERMEDIATE"), dann entscheidet `Unsafe While Open`
-> (`close` schließt, `close_if_fully_open` nicht).
+> **The status follows the limit switches.** If a limit is reached (in the two-half modes on both halves), the
+> lambda sets the status to "OPEN" or "CLOSED", also after a restart (status empty before), after a stop
+> or E-STOP at the limit, after an aborted sequence or when the roof was moved by hand. The
+> override buttons (`Override: Mark Roof as OPEN/CLOSED`) therefore only exist without a limit switch for their direction
+> (`slots/override_button.yaml`, included in `roro.yaml`). Without limit switches the
+> state cannot be determined after a restart (status "INTERMEDIATE"); then `Unsafe While Open` decides
+> (`close` closes, `close_if_fully_open` does not).
 >
-> **Keine Beruhigungszeit mehr:** Die Endschalter folgen den Eingängen sofort, nach einem Stopp ist der Stand also nicht
-> veraltet. Beim Booten kann der Status kurz auf `INTERMEDIATE` stehen, bis die Eingänge ihren ersten Zustand gemeldet
-> haben, und folgt dann den Endschaltern. Ein Drift-Hinweis ersetzt nie den Alarm `E-STOP ACTIVE`.
+> **No settling time:** The limit switches follow the inputs at once, so after a stop the state is not
+> stale. At boot the status can briefly be `INTERMEDIATE` until the inputs have reported their first state,
+> and then follows the limit switches. A drift warning never replaces the E-STOP alarm while the lock is set, nor
+> an `ERROR` alarm.
 >
-> **"STOPPED" ist nur ein Übergangsstatus:** Steht das Dach nach einem Stopp nicht auf einem Endschalter, macht das
-> Lambda sofort "INTERMEDIATE" daraus; steht es auf einem, den passenden Endstatus.
+> **"STOPPED" is only a transient status:** If the roof does not stand on a limit switch after a stop, the
+> lambda makes "INTERMEDIATE" of it at once; if it stands on one, the matching end status.
 
 ---
 
-## Konfigurationsmatrix: Unterstützte Kombinationen
+## Configuration matrix: supported combinations
 
-`roof_mode` und `drive` stehen in `roro-config.yaml`; das Relais-Paar (Toggle oder Paar) ergibt sich aus der Verdrahtung.
+`roof_mode` and `drive` are set in `roro-config.yaml`; the relay pair (toggle or pair) follows from the wiring.
 
-| `roof_mode` | `drive` | H1 Relais | H2 Relais | Impulse | Power Relay |
+| `roof_mode` | `drive` | H1 relays | H2 relays | Impulse | Power relay |
 |---|---|---|---|---|---|
 | single | relay | open + close | — | — | optional |
-| single | impulse | Toggle (open = close) oder open + close | — | ja | optional |
-| dual_sync | relay | open + close | open_2 + close_2 | — | optional (je Hälfte oder gemeinsam) |
-| dual_sync | impulse | Toggle oder open + close | Toggle oder open_2 + close_2 | ja | optional (je Hälfte oder gemeinsam) |
-| dual_stagger | relay | open + close | open_2 + close_2 | — | optional (je Hälfte oder gemeinsam) |
-| dual_stagger | impulse | Toggle oder open + close | Toggle oder open_2 + close_2 | ja | optional (je Hälfte oder gemeinsam) |
+| single | impulse | Toggle (open = close) or open + close | — | yes | optional |
+| dual_sync | relay | open + close | open_2 + close_2 | — | optional (per half or shared) |
+| dual_sync | impulse | Toggle or open + close | Toggle or open_2 + close_2 | yes | optional (per half or shared) |
+| dual_stagger | relay | open + close | open_2 + close_2 | — | optional (per half or shared) |
+| dual_stagger | impulse | Toggle or open + close | Toggle or open_2 + close_2 | yes | optional (per half or shared) |
+
+Each half can also have a second drive (`relay_open_aux_hN` / `relay_close_aux_hN`), switched together with the
+first one (section 1); with limit switches both limit logics have to be `and`.

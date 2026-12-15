@@ -1,7 +1,7 @@
 # Gitignore settings for ESPHome
 # ============================================================
 
-# ESPHome Build Artefakte
+# ESPHome build artifacts
 /.esphome/
 /.config/
 /.pio/
@@ -10,13 +10,13 @@
 *.partitions.bin
 *.ota.bin
 
-# Secrets (NIEMALS committen!)
+# Secrets (NEVER commit them!)
 /secrets.yaml
 secrets.yaml
 **/deployconf.secrets
 **/*.secrets
 
-# Memory Bank und interne Planungsdokumente (nicht veröffentlichen)
+# Memory bank and internal planning documents (not published)
 /memory-bank
 /plans
 

@@ -1,12 +1,12 @@
 # =========================================================
 # KINCONY KC868-A8 HARDWARE DEFINITION
-# This file defines the hardware-specific components and
-# includes the configuration for the virtual interface.
+# This file defines the hardware-specific components of the board; ha-roro-controller.yaml
+# includes it together with hw_kincony_kc868_a8_pins.yaml.
 # =========================================================
 
 # --- 1. NETWORK INTERFACE ---
-# Not defined here. Ethernet (LAN8720) or WiFi is selected in ha-roro-controller.yaml
-# via the packages in network/ (exactly one of them).
+# Not defined here. Ethernet (LAN8720) or WiFi is selected with `network:` in roro-config.yaml;
+# ha-roro-controller.yaml includes exactly one of the packages in network/.
 
 # --- 2. CORE I2C BUS ---
 # Required for PCF8574 expanders and INA219 current sensor
@@ -35,9 +35,7 @@ one_wire:
     pin: GPIO14
 
 # 5b. Additional GPIO pins for features
-# GPIO32: Free (formerly planned for a hardware rain sensor; rain is wired to an input
-#         that is mapped as an unsafe input instead)
-# GPIO33: Reserved for future use
+# GPIO32, GPIO33: free (a rain sensor goes to an input that is mapped as an unsafe input)
 
 # =========================================================
 # NOTES:

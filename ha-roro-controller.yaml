@@ -54,7 +54,7 @@ ota:
 # (ESPHome reports the failing package that comes LAST in a list first: the roof controller with its checks is at
 # the end, so a wrong value in roro-config.yaml is named by a check and not by a missing board file.)
 packages:
-  # Board: I2C expanders, physical inputs and relays (exactly one)
+  # Board: physical inputs and relays (on the KinCony boards through I2C expanders); exactly one
   board: !include esphome-roro/hardware/hw_${hardware}.yaml
   hw_pins: !include esphome-roro/hardware/hw_${hardware}_pins.yaml
 

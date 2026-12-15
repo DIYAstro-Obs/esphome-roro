@@ -21,7 +21,7 @@ The host platform only builds on Linux. On Windows use WSL (Ubuntu), the manuall
 .\scripts\check.ps1                 # firmware compile (ethernet + wifi), the example configs and simulation tests
 .\scripts\check.ps1 -TestsOnly      # only the simulation tests (the full run, about 40 min)
 .\scripts\check.ps1 -Quick          # only the tests of the default and the first-throw installation (about 13 min)
-.\scripts\check.ps1 -FirmwareOnly   # only the firmware compile
+.\scripts\check.ps1 -FirmwareOnly   # only the firmware compile (with the example configs)
 .\scripts\check.ps1 -TestsOnly -k estop   # everything else goes to pytest
 ```
 
@@ -37,7 +37,7 @@ environment in `~/.cache/roro-venv` and never copies `secrets.yaml` or `*.secret
 **Linux / WSL directly:** `python3 tests/run_checks.py [--tests-only|--quick|--firmware-only] [pytest args]`,
 or manually: `pip install -r tests/requirements.txt && python -m pytest`.
 
-The simulation uses port 6053, run only one pytest process at a time. The first run compiles one build per configuration (about 27, at most `RORO_BUILD_JOBS` = 4 in parallel because each compile needs a gigabyte or two); later runs reuse the cached builds. A full run compiles all builds up front; a run with few tests (`-k ...`) compiles only the builds its tests ask for.
+The simulation uses port 6053, run only one pytest process at a time. The first run compiles one build per configuration (30, at most `RORO_BUILD_JOBS` = 4 in parallel because each compile needs a gigabyte or two); later runs reuse the cached builds. A full run compiles all builds up front; a run with few tests (`-k ...`) compiles only the builds its tests ask for.
 
 ## Layout
 
@@ -53,10 +53,11 @@ The simulation uses port 6053, run only one pytest process at a time. The first 
 | `test_impulse_modes.py` | Impulse drives (pulse length, power relay order, toggle vs. pair, jam, reversing, stop) |
 | `test_aux_drives.py` | Two drives per half (aux relays): both run together, Stop stops both, each has its own manual switch and interlock and stops at its own limit switch |
 | `test_limit_monitoring.py` | Limit switch monitoring: a switch of the start position that does not release (and an automatic close that does not reach its limit: no retry), an open and a close switch at once, a change while the roof stands still (roof model: `Sim Close Limit Stuck H1`, `Sim Push H1`) |
-| `test_regressions.py` | Regression tests for the bugs found in the review (status after aborts and reboots, NC inputs) |
+| `test_lite.py` | The first-throw installation (layout `lite`: one half, relay drive, primary limit switches, unsafe inputs 1 and 2); part of the quick run |
+| `test_regressions.py` | Regression tests for the bugs found in the review and later (status after aborts and reboots, NC inputs, `Alarm Status` after a reboot) |
 | `test_config_checks.py` | Wrong configurations fail with a message that names the problem; right ones produce exactly the wired entities (`esphome config` only, nothing is compiled) |
 | `ci/` | Dummy secrets for the firmware compile (CI and local; the network variant is `esphome -s network wifi ...`) |
-| `run_checks.py` | Local runner (started by `scripts/check.ps1`): firmware compile + tests in WSL |
+| `run_checks.py` | Local runner (started by `scripts/check.ps1`): firmware compile, example configs and tests in WSL |
 
 Simulated wiring (channels; roro-config.yaml of a build gets channel + 1, as printed on a board)
 (relays 0/1 = H1 open/close, 2/3 = H2, 4/5 = power relays, 6 = siren, 7/8 = aux switches, 9/10 and 11/12 = second
@@ -76,21 +77,24 @@ the travel.
 
 ## Regression tests
 
-`test_regressions.py` guards three bugs found in the review of 2026-10-05, all fixed:
+`test_regressions.py` guards three bugs found in the review of 2026-10-05 and one found later, all fixed:
 
 * **BUG-1** An aborted sequence (unsafe condition, mount not parked) left the status on `Pre-Check...`.
 * **BUG-2** After a reboot the status stayed `INTERMEDIATE` instead of following the limit switches,
-  so the auto-close watchdog did not act on an open roof (default policy `ignore`).
+  so the auto-close watchdog did not act on an open roof (with what is today
+  `Unsafe While Open: close_if_fully_open`).
 * **BUG-3** The NC setting of an input was ignored for E-STOP and wall buttons.
+* **BUG-4** After a reboot `Alarm Status` had no value until the first movement, so a rule on "Alarm Status is
+  not CLEAR" reported an alarm. It now gets a value about 1 s after the boot (`core/boot.yaml`).
 
 For a newly found bug, write the test first and mark it `@pytest.mark.xfail(strict=True, reason="...")`:
 the suite stays green, and once the bug is fixed the test fails with `XPASS(strict)` until the marker is removed.
 
 ## Not covered yet
 
-The three planned coverage blocks (impulse drives, limit switches, functions) are done. Not tested: the
-INA219 current sensor and the system monitor (`features/`), the network variants beyond compiling them, the web
-interface and the OTA paths, and everything that needs real hardware (PCF8574 polarity, wiring, relays).
+Not tested: the INA219 current sensor and the system monitor (`features/`), the network variants beyond
+compiling them, the web interface and the OTA paths, and everything that needs real hardware (PCF8574 polarity,
+wiring, relays).
 
 ## Findings
 
@@ -115,8 +119,8 @@ Resolved:
   `Require Mount Parked for Auto-Close` brings the old behaviour back.
 * An impulse drive that keeps running after its pulse was not stopped by `Stop` or the E-STOP; a toggle drive
   could not reverse an opening roof. Both are handled by the stop pulse (`impulse_stop_h1/h2`).
-* The watchdog interfered with a running sequence in its pre-check and warning phase (visible with the default
-  policy `treat_as_open`, today `Unsafe While Open: close`), left the status on `CLOSING` when its close was refused
+* The watchdog interfered with a running sequence in its pre-check and warning phase (visible with what is
+  today `Unsafe While Open: close`), left the status on `Closing...` when its close was refused
   and lost its own alarm `Auto-Close: Unsafe!`. The unsafe sensors started as "unknown" instead of "off".
 * An unsafe input that armed while the roof opened did not stop it: the roof opened to the end and the watchdog
   closed it up to 5 s later (found on the A8 test rig). `Unsafe While Opening` (`stop`, `close`) now acts at once,

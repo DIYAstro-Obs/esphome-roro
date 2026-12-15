@@ -1,14 +1,14 @@
 # =========================================================
-# Local checks in WSL: firmware compile (ethernet + wifi) and simulation tests
+# Local checks in WSL: firmware compile (ethernet + wifi, the example configs) and simulation tests
 # Path: scripts/check.ps1
 # Started by hand only - deploy.ps1 and build.ps1 never run it.
 #
 # Usage:
-#   .\check.ps1                  firmware compile + simulation tests
+#   .\check.ps1                  firmware compile (with the example configs) + simulation tests
 #   .\check.ps1 -TestsOnly       only the simulation tests
 #   .\check.ps1 -Quick           only the tests of the default and the first-throw installation (minutes, not
 #                                the ~40 of the full run; the full run stays what counts before a release)
-#   .\check.ps1 -FirmwareOnly    only the firmware compile
+#   .\check.ps1 -FirmwareOnly    only the firmware compile (with the example configs)
 #   .\check.ps1 -k estop         everything else is passed to pytest
 #
 # Needs WSL with a Linux distribution (wsl --install -d Ubuntu). No credentials are used:

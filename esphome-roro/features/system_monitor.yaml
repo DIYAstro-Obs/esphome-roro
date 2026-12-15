@@ -4,8 +4,8 @@
 # Compatible with all boards (Ethernet and WiFi).
 #
 # Includes: Free Heap, Min Free Heap, Uptime, Reset Reason
-# For WiFi-specific sensors (RSSI, IP), also include:
-#   esphome-roro/features/system_monitor_wifi.yaml
+# The WiFi-specific sensors (RSSI, IP) are in esphome-roro/features/system_monitor_wifi.yaml,
+# which ha-roro-controller.yaml includes with `network: wifi`.
 # =========================================================
 
 sensor:

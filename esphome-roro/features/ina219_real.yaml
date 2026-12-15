@@ -2,7 +2,7 @@
 # FEATURE: REAL I2C CURRENT SENSOR
 # =========================================================
 # Note: The I2C bus (bus_a) is already defined in the 
-# hardware package (hw_kincony_kc868_a8.yaml).
+# hardware package (hw_kincony_kc868_a8.yaml, hw_kincony_kc868_a16.yaml).
 
 sensor:
   - platform: ina219

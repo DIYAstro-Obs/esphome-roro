@@ -132,7 +132,7 @@ if ($SSH_PW -eq "") {
 $remoteTarget = "${SSH_USER}@${SSH_HOST}:${REMOTE_BASE_PATH}"
 
 # Build scp command with proper argument handling (avoids Command Injection)
-# Flags: -r (recursive), -O (legacy SFTP/SCP for HA compatibility)
+# Flags: -r (recursive), -O (legacy SCP protocol instead of SFTP, for HA compatibility), -c (cipher)
 $scpArgs = @("-r", "-O", "-c", "aes256-gcm@openssh.com")
 if ($SSH_PORT -ne 22) {
     $scpArgs += @("-P", "$SSH_PORT")

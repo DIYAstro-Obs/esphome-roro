@@ -3,9 +3,10 @@
 # Linear pass-through design: every step always runs,
 # degrades gracefully when features are not configured.
 #
-# Hardware access exclusively via the logical_* entities of the slot files (core/slots/): relays are
-# switches, inputs are binary sensors that follow the input as it changes. What is wired is a compile-time
-# constant (roro_has_*, core/roro_config.h); an unwired signal is a stand-in that never reports anything.
+# Hardware access exclusively via the entities of the slot files (core/slots/: logical_*, motor_relay_*,
+# unsafe_input_N, ...): relays are switches, inputs are binary sensors that follow the input as it changes.
+# What is wired is a compile-time constant (roro_has_*, core/roro_config.h); an unwired signal is a stand-in
+# that never reports anything.
 # Operating values via cfg_* entities (core/slots/cfg_*.yaml, bound in roro.yaml).
 # =========================================================
 
@@ -422,7 +423,8 @@ script:
       #   single:        travel_time_<dir>_h1
       #   dual_sync:     max(travel_time_<dir>_h1, travel_time_<dir>_h2)
       #   dual_stagger:  max(travel_time_<dir>_h1, stagger_delay + travel_time_<dir>_h2)
-      # limit="none" -> never true -> timeout fires -> error in STEP 8.
+      # Without limit switches the condition is never true: the timeout ends the travel and STEP 8 counts it
+      # as success.
       # ====================================================
       - wait_until:
           condition:

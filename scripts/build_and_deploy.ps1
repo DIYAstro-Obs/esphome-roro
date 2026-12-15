@@ -32,6 +32,6 @@ Write-Host ""
 if ($LASTEXITCODE -eq 0) {
     Write-Host ""
     Write-Host "=========================================" -ForegroundColor Green
-    Write-Host " ALL DONE! Firmware is ready on HA." -ForegroundColor Green
+    Write-Host " ALL DONE! The project is on HA: click 'Install' in the ESPHome dashboard." -ForegroundColor Green
     Write-Host "=========================================" -ForegroundColor Green
 }

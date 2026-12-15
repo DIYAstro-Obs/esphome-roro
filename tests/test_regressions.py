@@ -2,7 +2,8 @@
 
 BUG-1  An aborted sequence (unsafe condition, mount not parked) left the status on "Pre-Check...".
 BUG-2  After a reboot the status stayed "INTERMEDIATE" instead of following the limit switches,
-       so the auto-close watchdog did not act on an open roof (default policy `ignore`).
+       so the auto-close watchdog did not act on an open roof (with what is today
+       `Unsafe While Open: close_if_fully_open`).
 BUG-3  The NC setting of an input was ignored for the E-STOP and the wall buttons.
 
 Found later:

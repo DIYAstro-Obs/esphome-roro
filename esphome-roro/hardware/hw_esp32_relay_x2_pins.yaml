@@ -3,12 +3,13 @@
 # Physical I/O only: 4 inputs on free header GPIOs and the 2 relay outputs.
 #
 # This is all a board has to provide: phys_input_0..N (binary sensors, "on" = signal active) and
-# phys_relay_0..N (switches, "on" = relay energized). Which of them is used for what is decided by
+# phys_relay_0..N (switches, "on" = relay energized). The index is the number in roro-config.yaml minus 1:
+# input 1 = phys_input_0, relay 1 = phys_relay_0. Which of them is used for what is decided by
 # esphome-roro/config/roro-config.yaml; the slot files in esphome-roro/core/slots/ attach to these ids.
 #
-# Pins (the header is labelled on the back of the board, check it before wiring):
-#   input 0 = GPIO32, input 1 = GPIO33, input 2 = GPIO25, input 3 = GPIO26
-#   relay 0 = GPIO16, relay 1 = GPIO17 (active high)
+# Pins (the header is labelled on the back of the board, check it before wiring), numbers as in roro-config.yaml:
+#   input 1 = GPIO32, input 2 = GPIO33, input 3 = GPIO25, input 4 = GPIO26
+#   relay 1 = GPIO16, relay 2 = GPIO17 (active high)
 # Not used on purpose: GPIO0 (boot button), 2, 5, 12, 15 (strapping pins), 6-11 (flash), 23 (status LED),
 # 34-39 (input only, no internal pull-up).
 # =========================================================

@@ -1,7 +1,7 @@
 # HA-RoRo-Controller
 
 ESPHome-based roll-off roof controller for astronomical observatories.
-Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
+Runs on an ESP32 board (KinCony KC868-A8 or KC868-A16, ESP32 Relay X2) and integrates with Home Assistant.
 
 > [!WARNING]
 > **Under development.** This project is still under active development. Breaking changes are possible and even likely: the configuration file, the entities and the wiring options may change from one version to the next, and you may have to adapt your configuration and flash the firmware again.
@@ -9,12 +9,11 @@ Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
 ## Features
 
 - Single and dual-half roof support (sync, stagger)
-- Motor modes: dual relay (H-bridge) or impulse (garage door style)
+- Drives: relay pair (H-bridge) or impulse (garage door style), one or two drives per half
 - One configuration file for the wiring: which relay and input is used for what, compiled into the firmware
-- Configurable limit switches per half (primary, aux, or/and logic)
+- Configurable limit switches per half (primary, aux, or/and logic), monitored while the roof moves and stands
 - NC/NO input polarity per input
-- 4 unsafe inputs with arming delay and cooldown (rain, wind, power failure, etc.), and a timed override for a failed sensor
-- Unsafe inputs (rain, wind, ...) with one setting per situation: before opening, while opening, while open
+- Up to 4 unsafe inputs (rain, wind, power failure, ...) with arming delay and cooldown, one setting per situation (before opening, while opening, while open) and a timed override for a failed sensor
 - E-STOP (latching, with reset button) and wall buttons
 - Roof status follows the limit switches, also after a reboot
 - ASCOM Alpaca for N.I.N.A. and others through Home Assistant (roof as Dome, see "ASCOM Alpaca")
@@ -23,7 +22,7 @@ Runs on ESP32 (KinCony KC868-A8) and integrates with Home Assistant.
 - Warning siren with configurable delay
 - 8 auxiliary relay outputs with configurable startup states
 - System monitor (heap, uptime, reset reason)
-- OTA update via web interface
+- Encrypted OTA updates (upload in the web interface as a fallback)
 
 ## Project Structure
 
@@ -33,7 +32,7 @@ esphome-roro/
   roro.yaml                     # The roof controller itself (board independent): includes everything below
   config/
     roro-config.yaml            # THE file to edit: device, board, network, roof mode, drive, limit logic, wiring
-    examples/                   # Ready-made roro-config.yaml files (two halves with relays, four drives on the A16, single toggle drive, minimum)
+    examples/                   # Ready-made roro-config.yaml files for the KC868-A8, KC868-A16 and ESP32 Relay X2
     checks.yaml, checks/        # Wrong values in roro-config.yaml stop with a message that names the problem
   core/
     boot.yaml                   # Device name, compile-time constants (build flags), boot actions
@@ -58,12 +57,14 @@ esphome-roro/
     system_monitor_wifi.yaml    # WiFi diagnostics (optional, WiFi boards only)
 tests/                          # Simulation tests (see Tests)
 scripts/                        # deploy.ps1, build.ps1, check.ps1 (WSL checks)
-.github/workflows/ci.yml        # CI: firmware compile + simulation tests
+.github/workflows/ci.yml        # CI: firmware compile + simulation tests (started by hand)
 ```
 
 Everything except the entry point lives in `esphome-roro/`. On Home Assistant all ESPHome devices share `/config/esphome/`, so the generic folder names (`core`, `hardware`, ...) are kept out of the top level to avoid clashes with other devices.
 
 ## Control Logic
+
+The flowchart is the overview; [logic.md](logic.md) describes the logic in detail (sequences, watchdog, limit switch monitoring, unsafe inputs, manual switches).
 
 ```mermaid
 flowchart TD
@@ -74,100 +75,100 @@ flowchart TD
     WALL_OPEN([Wall Button Open]) --> SEQ_OPEN
     WALL_CLOSE([Wall Button Close]) --> SEQ_CLOSE
     ESTOP([E-STOP Button]) --> STOP
-    WATCHDOG -->|Dach nicht CLOSED\nunsafe aktiv\nUnsafe While Open = close| SEQ_CLOSE
-    ARMED([Unsafe-Eingang wird scharf]) --> ARMED_Q
-    ARMED_Q -->|Öffnen läuft| WHILE_OPENING
-    ARMED_Q -->|sonst: sofort| WATCHDOG
+    WATCHDOG -->|roof not CLOSED\nan input armed\nclose, or close_if_fully_open\nand roof OPEN| SEQ_CLOSE
+    ARMED([Unsafe input arms]) --> ARMED_Q
+    ARMED_Q -->|opening runs| WHILE_OPENING
+    ARMED_Q -->|otherwise: at once| WATCHDOG
 
     %% ── Watchdog ─────────────────────────────────────────────
-    subgraph WATCHDOG_BOX["Watchdog (alle 5s und beim Scharfwerden)"]
-        WATCHDOG{{"Unsafe While Open\n= close / close_if_fully_open?\n(nicht bei Override,\nnicht bei Handschalter)"}}
+    subgraph WATCHDOG_BOX["Watchdog (every 5 s and when an input arms)"]
+        WATCHDOG{{"Unsafe While Open\n= close / close_if_fully_open?\n(not while the override is on,\nnot while a manual motor switch is on)"}}
     end
 
     %% ── Unsafe While Opening ─────────────────────────────────
-    subgraph WHILE_OPENING_BOX["Unsafe While Opening (nicht bei Override)"]
-        ARMED_Q{"Öffnen-Sequenz\nläuft?"}
-        WHILE_OPENING{"continue / stop / close"}
+    subgraph WHILE_OPENING_BOX["Unsafe While Opening (not while the override is on)"]
+        ARMED_Q{"Opening sequence\nrunning?"}
+        WHILE_OPENING{"continue / stop / close\n(before the motors start,\nstop and close cancel the opening)"}
         WHILE_OPENING -->|stop| STOP
         WHILE_OPENING -->|close| SEQ_CLOSE
         WHILE_OPENING -->|continue| O6
     end
 
     %% ── Stop All Motors ──────────────────────────────────────
-    STOP["stop_all_motors\n─────────────────\nAlle Scripts stoppen\nAlle Motoren aus\nPower Relays aus\nSirene aus\nroof_moving = false\nStatus → STOPPED"]
+    STOP["stop_all_motors\n─────────────────\nStop all scripts\nAll motors off\nPower relays off\nSiren off\nroof_moving = false\nStatus → STOPPED"]
 
     %% ── OPEN Sequence ────────────────────────────────────────
     subgraph SEQ_OPEN["sequence_move (open)"]
         O1["STEP 1: Pre-Check\nStatus → Pre-Check..."]
-        O1 --> O1A{"Unsafe Before Opening\n= prevent\nUND unsafe aktiv\nUND kein Override?"}
-        O1A -->|ja| O_ERR1["Alarm → ERROR: Unsafe Condition!\nStatus → wie vor dem Pre-Check"]:::error
-        O1A -->|nein| O2
+        O1 --> O1A{"Unsafe Before Opening\n= prevent\nAND an input armed\nAND no override?"}
+        O1A -->|yes| O_ERR1["Alarm → ERROR: Unsafe Condition!\nStatus → as before the pre-check"]:::error
+        O1A -->|no| O2
 
-        O2{"STEP 2: Safety Guard\nKein Limit UND\nkein Travel Time?"}
-        O2 -->|ja| O_ERR2["Alarm → ERROR: No Limit + No Travel Time!\nStatus → wie vor dem Pre-Check"]:::error
-        O2 -->|nein| O3
+        O2{"STEP 2: Safety Guard\nNo limit switch AND\nno travel time?"}
+        O2 -->|yes| O_ERR2["Alarm → ERROR: No Limit + No Travel Time!\nStatus → as before the pre-check"]:::error
+        O2 -->|no| O3
 
-        O3["STEP 3: Warning Siren\nStatus → Warning...\n─────────────────\ncfg_enable_siren=off → kein Ton\nrelay_siren=none → kein Relay\nwarning_delay=0 → sofort"]
+        O3["STEP 3: Warning Siren\nStatus → Warning...\n─────────────────\nEnable Warning Siren off → no sound\nrelay_siren none → no relay\nWarning Delay 0 → at once"]
         O3 --> O4
 
         O4["STEP 4: roof_moving = true"]
         O4 --> O5
 
-        O5["STEP 5: Motoren starten\nStatus → Opening...\n─────────────────\ndual_relay: Relay ON\nimpulse: Power→Delay→Puls\nstagger_delay: Verzögerung H2\nsingle: nur H1"]
+        O5["STEP 5: Start the motors\nStatus → Opening...\n─────────────────\nrelay: motor relay on\nimpulse: power → delay → pulse\ndual_stagger: half 2 after the stagger delay\nsingle: half 1 only"]
         O5 --> O6
 
-        O6["STEP 6: Warten auf Endlage\nTimeout = f(travel_time, stagger)"]
-        O6 -->|Endlage erreicht\noder Timeout| O7
+        O6["STEP 6: Wait for the end position\nTimeout = f(travel_time, stagger)"]
+        O6 -->|end position reached\nor timeout| O7
 
-        O7["STEP 7: Alle Motoren aus\nPower Relays aus"]
+        O7["STEP 7: All motors off\nPower relays off"]
         O7 --> O8
 
-        O8{"STEP 8: Auswertung\nLimit konfiguriert?"}
-        O8 -->|Kein Limit\nkonfiguriert| O_OK["Status → OPEN ✓"]:::ok
-        O8 -->|Limit konfiguriert\nund erreicht| O_OK
-        O8 -->|Limit konfiguriert\nnicht erreicht| O_ERR3["Alarm → ERROR: Limit Not Reached!\nStatus → STOPPED"]:::error
+        O8{"STEP 8: Result\nLimit switch wired?"}
+        O8 -->|no limit switch| O_OK["Status → OPEN ✓"]:::ok
+        O8 -->|limit switch\nreached| O_OK
+        O8 -->|limit switch\nnot reached| O_ERR3["Alarm → ERROR: Limit Not Reached!\nStatus → STOPPED"]:::error
     end
 
     %% ── CLOSE Sequence ───────────────────────────────────────
     subgraph SEQ_CLOSE["sequence_move (close)"]
         C1["STEP 1: Pre-Check\nStatus → Pre-Check..."]
-        C1 --> C1A{"cfg_require_parked=on\nUND mount NOT parked\nUND (manuell ODER\nrequire_parked_auto_close)?"}
-        C1A -->|ja| C_ERR1["Alarm → ERROR: Mount Not Parked!\nStatus → wie vor dem Pre-Check"]:::error
-        C1A -->|nein| C2
+        C1 --> C1A{"Require Mount Parked on\nAND mount NOT parked\nAND (manual close OR\nRequire Mount Parked\nfor Auto-Close on)?"}
+        C1A -->|yes| C_ERR1["Alarm → ERROR: Mount Not Parked!\nStatus → as before the pre-check"]:::error
+        C1A -->|no| C2
 
-        C2{"STEP 2: Safety Guard\nKein Limit UND\nkein Travel Time?"}
-        C2 -->|ja| C_ERR2["Alarm → ERROR: No Limit + No Travel Time!\nStatus → wie vor dem Pre-Check"]:::error
-        C2 -->|nein| C3
+        C2{"STEP 2: Safety Guard\nNo limit switch AND\nno travel time?"}
+        C2 -->|yes| C_ERR2["Alarm → ERROR: No Limit + No Travel Time!\nStatus → as before the pre-check"]:::error
+        C2 -->|no| C3
 
-        C3["STEP 3: Warning Siren\nStatus → Warning...\n(identisch zu OPEN)"]
+        C3["STEP 3: Warning Siren\nStatus → Warning...\n(as for OPEN)"]
         C3 --> C4
 
         C4["STEP 4: roof_moving = true"]
         C4 --> C5
 
-        C5["STEP 5: Motoren starten\nStatus → Closing...\n(identisch zu OPEN, Close-Richtung)"]
+        C5["STEP 5: Start the motors\nStatus → Closing...\n(as for OPEN, close direction)"]
         C5 --> C6
 
-        C6["STEP 6: Warten auf Endlage\nTimeout = f(travel_time, stagger)"]
-        C6 -->|Endlage erreicht\noder Timeout| C7
+        C6["STEP 6: Wait for the end position\nTimeout = f(travel_time, stagger)"]
+        C6 -->|end position reached\nor timeout| C7
 
-        C7["STEP 7: Alle Motoren aus\nPower Relays aus"]
+        C7["STEP 7: All motors off\nPower relays off"]
         C7 --> C8
 
-        C8{"STEP 8: Auswertung\nLimit konfiguriert?"}
-        C8 -->|Kein Limit\nkonfiguriert| C_OK["Status → CLOSED ✓"]:::ok
-        C8 -->|Limit konfiguriert\nund erreicht| C_OK
-        C8 -->|Limit konfiguriert\nnicht erreicht| C_ERR3["Alarm → ERROR: Limit Not Reached!\nStatus → STOPPED"]:::error
+        C8{"STEP 8: Result\nLimit switch wired?"}
+        C8 -->|no limit switch| C_OK["Status → CLOSED ✓"]:::ok
+        C8 -->|limit switch\nreached| C_OK
+        C8 -->|limit switch\nnot reached| C_ERR3["Alarm → ERROR: Limit Not Reached!\nStatus → STOPPED"]:::error
     end
 
     %% ── Cover Status ─────────────────────────────────────────
     O_OK --> COVER_STATE
     C_OK --> COVER_STATE
     subgraph COVER_STATE["Cover Entity (HA)"]
-        CS{"Endschalter\n(dual: beide Hälften)"}
-        CS -->|close aktiv| COVER_CLOSED["COVER_CLOSED\nStatus → CLOSED"]
-        CS -->|open aktiv| COVER_OPEN["COVER_OPEN\nStatus → OPEN"]
-        CS -->|keiner| COVER_UNK["Position 0.5\nStatus → INTERMEDIATE"]
+        CS{"Limit switches\n(dual: both halves)"}
+        CS -->|close active| COVER_CLOSED["COVER_CLOSED\nStatus → CLOSED"]
+        CS -->|open active| COVER_OPEN["COVER_OPEN\nStatus → OPEN"]
+        CS -->|none| COVER_UNK["Position 0.5\nStatus → INTERMEDIATE"]
     end
 
     %% ── Styles ───────────────────────────────────────────────
@@ -204,7 +205,7 @@ A half with a second drive (aux relays, see "Wiring") has the switches `Motor Op
 There are two kinds of settings:
 
 * **`esphome-roro/config/roro-config.yaml`** holds what is fixed for an installation: device name, board, network, roof mode, drive, the limit switch logic and **the wiring** (which relay and input is used for what, which inputs are wired normally closed). They are compiled into the firmware, so changing one means flashing the device again (ESPHome dashboard: Install). A wrong value stops `esphome config` / Install with an error that names the problem (`CONFIG_ERROR_...`, see "Checks").
-* **Home Assistant**, under the device's **Configuration** section: the operating values (travel times, delays, impulse duration, unsafe action, siren on/off, ...). All values are stored in flash and survive power cycles.
+* **Home Assistant**, under the device's **Configuration** section: the operating values (travel times, delays, impulse duration, what the unsafe inputs do, siren on/off, ...). All values are stored in flash and survive power cycles.
 
 ### `roro-config.yaml`
 
@@ -223,7 +224,7 @@ The file is one flat list of keys; every key has to be present (the shipped file
 | `limit_logic_open`, `limit_logic_close` | `primary` `aux` `or` `and` | See "Limit Switch Logic" |
 | `relay_*`, `input_*`, `nc_inputs` | number, `none`, list | The wiring, see "Wiring" |
 
-**Examples** for the KC868-A8 are in `esphome-roro/config/examples/`: `kc868-a8_two-halves-relay.yaml` (two halves, H-bridge relays, shared power relay, siren, aux switches, NC E-STOP), `kc868-a8_single-impulse-toggle.yaml` (one half, garage-door style toggle drive with aux limit switches) and `kc868-a8_minimal.yaml`. For the small ESP32 relay board there are `esp32-relay-x2_minimal.yaml` (one half, relay drive, two limit switches, two unsafe inputs, WiFi) and `esp32-relay-x2_impulse.yaml` (a garage-door style linear drive with one pulse relay per direction and limit switches that are HIGH at the stop). Copy one over `roro-config.yaml` and adjust it. `.\scripts\check.ps1` compiles every example.
+**Examples** are in `esphome-roro/config/examples/`. For the KC868-A8: `kc868-a8_two-halves-relay.yaml` (two halves, H-bridge relays, shared power relay, siren, aux switches, NC E-STOP), `kc868-a8_single-impulse-toggle.yaml` (one half, garage-door style toggle drive with aux limit switches) and `kc868-a8_minimal.yaml`. For the KC868-A16: `kc868-a16_two-halves-four-drives.yaml` (two halves with two linear drives each, see "Hardware"). For the small ESP32 relay board there are `esp32-relay-x2_minimal.yaml` (one half, relay drive, two limit switches, two unsafe inputs, WiFi) and `esp32-relay-x2_impulse.yaml` (a garage-door style linear drive with one pulse relay per direction and limit switches that are HIGH at the stop). Copy one over `roro-config.yaml` and adjust it. `.\scripts\check.ps1` compiles every example.
 
 ---
 
@@ -244,9 +245,7 @@ The file is one flat list of keys; every key has to be present (the shipped file
 | `relay` | Standard H-bridge: two relays control direction (open/close). Motor runs until limit or travel time. |
 | `impulse` | Garage door style: a short relay pulse starts the drive, it then runs by itself. With separate relays for open and close the drive is a pair drive, with the **same relay** for open and close a toggle drive. |
 
-(Earlier versions had `single_impulse` and `dual_impulse`. The firmware never told them apart; the relay assignment decides.)
-
-**Impulse drives.** What makes a drive a toggle drive is the wiring: use the same relay for `relay_open_hN` and `relay_close_hN` (for each half). A movement is started like this: power relay on (if wired), wait `cfg_power_relay_delay`, relay pulse of `cfg_impulse_duration`, power relay off. The drive is expected to run on by itself; the controller then waits for the limit switch or the travel time. With two halves the second pulse follows the first one (`dual_sync`) or after the stagger delay (`dual_stagger`).
+**Impulse drives.** What makes a drive a toggle drive is the wiring: use the same relay for `relay_open_hN` and `relay_close_hN` (for each half). A movement is started like this: power relay on (if wired), wait `Power Relay Delay`, relay pulse of `Impulse Duration`, power relay off. The drive is expected to run on by itself; the controller then waits for the limit switch or the travel time. With two halves the second pulse follows the first one (`dual_sync`) or after the stagger delay (`dual_stagger`).
 
 **Stopping an impulse drive.** Switching a relay off does not stop a drive that runs on after its pulse, so `Stop` and the E-STOP send a **stop pulse** on the relay of the running direction (with power relay and delay as at the start). The same stop pulse is sent first when you request the opposite direction while the roof moves, so a toggle drive reverses with two pulses (stop, then start) and a pair drive does not keep running during the warning time. No pulse is sent when the half already stands on its limit switch, when it was not started yet (stagger delay) or after a travel-time timeout (`Limit Not Reached`): a toggle drive would start again on a pulse, and the real drive state is unknown after a timeout.
 
@@ -328,18 +327,16 @@ Defaults apply to a freshly flashed device; every value you change is stored and
 
 | Setting | Range | Default | Description |
 |---------|-------|---------|-------------|
-| `cfg_travel_time_open_h1` | 5–300 s | 60 s | Measured travel time for H1 opening. Used as timeout. |
-| `cfg_travel_time_close_h1` | 5–300 s | 60 s | Measured travel time for H1 closing. |
-| `cfg_travel_time_open_h2` | 5–300 s | 60 s | Measured travel time for H2 opening. |
-| `cfg_travel_time_close_h2` | 5–300 s | 60 s | Measured travel time for H2 closing. |
-| `cfg_stagger_delay` | 0–30 s | 3 s | Delay between H1 and H2 start in `dual_stagger` mode. |
-| `cfg_warning_delay` | 0–30 s | 5 s | Warning time before every movement (status `Warning...`). The siren sounds during it if `cfg_enable_siren` is on; the time runs also without siren. 0 = no delay. A request for the other direction while the motor relays run switches them off and waits 300 ms before anything else (relay drop-out, H-bridge), also with 0. |
-| `cfg_impulse_duration_h1` | 100–2000 ms | 500 ms | Length of relay pulse for impulse mode H1. |
-| `cfg_impulse_duration_h2` | 100–2000 ms | 500 ms | Length of relay pulse for impulse mode H2. |
-| `cfg_limit_release_time` | 0–30 s | 3 s | A limit switch of the start position has to release within this time after its drive started (see "Limit Switch Monitoring"); 0 = no check. Only with a limit switch wired. |
-| `cfg_power_relay_delay` | 0–10 s | 1 s | Delay after power relay ON (before motor start) and after motor OFF (before power relay OFF), also for the manual `Motor ...` switches. Only used for a half that has a power relay wired (`relay_power_h1 / h2`); without one the motor starts at once. |
+| `Travel Time Open` | 5–300 s | 60 s | Measured travel time for opening. Used as the timeout. |
+| `Travel Time Close` | 5–300 s | 60 s | Measured travel time for closing. |
+| `Travel Time Open (Half 2)`, `Travel Time Close (Half 2)` | 5–300 s | 60 s | The same for half 2 (half 1 then has `... (Half 1)`). |
+| `Stagger Delay (2nd Half)` | 0–30 s | 3 s | Delay between the start of half 1 and half 2 in `dual_stagger` mode. |
+| `Warning Delay` | 0–30 s | 5 s | Warning time before every movement (status `Warning...`). The siren sounds during it if `Enable Warning Siren` is on; the time runs also without siren. 0 = no delay. A request for the other direction while the motor relays run switches them off and waits 300 ms before anything else (relay drop-out, H-bridge), also with 0. |
+| `Impulse Duration` | 100–2000 ms | 500 ms | Length of the relay pulse of an impulse drive (two halves: one value per half). |
+| `Limit Release Time` | 0–30 s | 3 s | A limit switch of the start position has to release within this time after its drive started (see "Limit Switch Monitoring"); 0 = no check. Only with a limit switch wired. |
+| `Power Relay Delay` | 0–10 s | 1 s | Delay after power relay ON (before motor start) and after motor OFF (before power relay OFF), also for the manual `Motor ...` switches. Only used for a half that has a power relay wired (`relay_power_h1 / h2`); without one the motor starts at once. |
 
-Timeout for a movement = `max(travel_time_h1, stagger_delay + travel_time_h2)`.
+Timeout for a movement = the travel time of half 1; with two halves `max(travel time half 1, stagger delay + travel time half 2)` (stagger delay 0 with `dual_sync`).
 
 ---
 
@@ -349,8 +346,8 @@ Up to 4 unsafe condition inputs (e.g. rain, wind, power failure), wired with `in
 
 | Setting | Description |
 |---------|-------------|
-| `Unsafe N Arm Delay` (`cfg_unsafe_N_arm_delay`) | Input must be active continuously for this many seconds before it is considered armed (0–300 s, default 10 s) |
-| `Unsafe N Cooldown` (`cfg_unsafe_N_cooldown`) | After the input goes inactive, it stays armed for this many seconds before clearing (0–3600 s, default 60 s) |
+| `Unsafe N Arm Delay` | Input must be active continuously for this many seconds before it is considered armed (0–300 s, default 10 s) |
+| `Unsafe N Cooldown` | After the input goes inactive, it stays armed for this many seconds before clearing (0–3600 s, default 60 s) |
 
 What an armed input does is set per situation, with three selects in Home Assistant (device, *Configuration*). Each reads like a sentence, e.g. "Unsafe While Opening: close":
 
@@ -388,9 +385,9 @@ When the override ends while an input is armed and the roof is open, `Unsafe Whi
 
 | Setting | Description |
 |---------|-------------|
-| `cfg_enable_siren` | Activate warning siren before each movement. Requires `relay_siren` to be wired. |
-| `cfg_require_parked` | Block closing if mount parked input is not active. Requires `input_mount_parked` to be wired (without it the mount counts as parked). |
-| `cfg_require_parked_auto_close` | Also apply that check to the **automatic** close (rain, unsafe input). Default **off**: the automatic close then closes the roof even if the mount is not parked (weather protection comes first) and sets the alarm `Auto-Close: Unsafe! (mount NOT parked)`. With it on, the roof stays open in rain until the mount is parked (`ERROR: Mount Not Parked!`, the watchdog retries every 5 s). A manual close always needs the parked mount. |
+| `Enable Warning Siren` | Sound the siren during the warning time before each movement. Requires `relay_siren` to be wired. |
+| `Require Mount Parked` | Block closing if the mount parked input is not active. Requires `input_mount_parked` to be wired (without it the mount counts as parked). |
+| `Require Mount Parked for Auto-Close` | Also apply that check to the **automatic** close (rain, unsafe input). Default **off**: the automatic close then closes the roof even if the mount is not parked (weather protection comes first) and sets the alarm `Auto-Close: Unsafe! (mount NOT parked)`. With it on, the roof stays open in rain until the mount is parked (`ERROR: Mount Not Parked!`, the watchdog retries every 5 s). A manual close always needs the parked mount. |
 
 ---
 
@@ -399,14 +396,6 @@ When the override ends while an input is armed and the roof is open, `Unsafe Whi
 Up to 8 freely assignable relay outputs (`relay_aux_1 … 8` in `roro-config.yaml`), for example lights or dew heaters. They show up as `Auxiliary Switch N`; an aux switch without a relay does not exist. Stop and E-STOP leave them alone.
 
 Each has a configurable startup state (`Aux Switch N - Start ON`): if enabled, the relay is turned on automatically after boot.
-
-## Migration from earlier versions
-
-From this version on relays and inputs in `roro-config.yaml` are **numbered as printed on the board**, starting at 1 (before: from 0). Add 1 to every relay and input number of an existing `roro-config.yaml`, including `nc_inputs` (KC868-A8: relay `0` is now `1`, input `0` is now `1` = D1). The four new keys `relay_open_aux_h1`, `relay_close_aux_h1`, `relay_open_aux_h2`, `relay_close_aux_h2` have to be added (`none` when not used). The entities keep their names.
-
-From this version on the operating values (travel times, delays, impulse durations, ...) are only created for the functions the installation wires (see "Timing Settings"). The entities of a value that is not created any more stay behind in Home Assistant as unavailable and can be deleted. A roof with **one half** also lost the suffix `(Half 1)`: `Motor Open (Half 1)` is now `Motor Open` (entity ID without `_half_1`), likewise `Motor Close`, `Limit Open`, `Limit Close`, the two aux limits, `Travel Time Open / Close` and `Impulse Duration`. The renamed numbers start with their defaults once; automations and dashboards that use the old entity IDs have to be changed. A roof with two halves keeps the names.
-
-Earlier versions chose the relays and inputs in Home Assistant (the selects `Motor Open (Half 1)`, `Limit Open (Half 1)`, `E-Stop Input`, `Unsafe Input N`, `Auxiliary Switch N - Relay`, `Power Relay (Half N)`, `Siren-Horn Relay`, `Mount Parked Input`, `Wall Button ... Input` and the switches `Input N - Normally Closed`). They are gone: enter the wiring in `roro-config.yaml` (see "Wiring"). In Home Assistant the old entities stay behind as unavailable and can be deleted. The sensors `Limit ...`, `Unsafe Input N` and `Mount Parked` and the switches `Motor ...` and `Auxiliary Switch N` keep their names but exist only for what is wired. The limit options `always_on` / `always_off` do not exist any more. The operating values keep their values (and, for two halves, their names; for one half see above).
 
 ## Hardware
 
@@ -422,7 +411,7 @@ The board is chosen with `hardware:` in `esphome-roro/config/roro-config.yaml`. 
 
 - ESP32 with LAN8720 Ethernet (the ESP32 version, not the A16v3 with ESP32-S3)
 - 16x digital inputs X01–X16 via two PCF8574 (0x22, 0x21) (`1`–`16` in `roro-config.yaml`)
-- 16x **MOSFET outputs** Y01–Y16 via two PCF8574 (0x24, 0x25) (`1`–`16`). They switch the supply voltage of the board (e.g. 12 V) at up to 0.5 A: enough for relay coils, not for motors. The example `kc868-a16_two-halves-four-drives.yaml` drives four linear actuators with two Kfz changeover relays each, the limit switches in the coil circuits, and a main contactor of the motor supply as power relay.
+- 16x **MOSFET outputs** Y01–Y16 via two PCF8574 (0x24, 0x25) (`1`–`16`). They switch the supply voltage of the board (e.g. 12 V) at up to 0.5 A: enough for relay coils, not for motors. The example `kc868-a16_two-halves-four-drives.yaml` drives four linear actuators with two automotive changeover relays each, the limit switches in the coil circuits, and a main contactor of the motor supply as power relay.
 - Not tested on a real board yet (compiled only).
 
 ### ESP32 Relay X2 (`esp32_relay_x2`), the small first setup
@@ -484,7 +473,7 @@ OTA updates are encrypted with the same `api_encryption_key` (`ota: encryption:`
 
 - **Home Assistant:** the ESPHome add-on must be 2026.9.0 or newer.
 - **Your PC** (for `esphome config`, `scripts/build.ps1`): ESPHome 2026.9 needs a recent Python (3.13 or newer). `build.ps1` uses `py -3`; update with `py -3 -m pip install -U esphome`.
-- **First update of an existing device:** a device that still runs firmware older than 2026.9.0 cannot accept encrypted OTA yet. If the upload fails, first install once with a temporary `password:` instead of `encryption:` (add it to the `ota:` block), then switch back to `encryption:` for the next update. A device without an OTA password (as in earlier versions of this project) should accept the first encrypted update directly.
+- **First update of an existing device:** a device that still runs firmware older than 2026.9.0 cannot accept encrypted OTA yet. If the upload fails, first install once with a temporary `password:` instead of `encryption:` (add it to the `ota:` block), then switch back to `encryption:` for the next update. A device without an OTA password should accept the first encrypted update directly.
 
 **Web upload (emergency fallback):** the web interface also has a firmware upload form (`ota: platform: web_server`). It is meant as a last resort only. It is protected by `web_username` / `web_password` (HTTP digest auth: the password is not sent in cleartext, but the uploaded firmware is not encrypted), not by the encryption key, so use a strong, unique `web_password` and keep the device reachable only from your home network. Remove `- platform: web_server` from the `ota:` block in `ha-roro-controller.yaml` if you do not want this path.
 
@@ -523,8 +512,12 @@ Astronomy software talks ASCOM Alpaca. The controller itself does not speak Alpa
 
 ## Tests
 
-The roof logic is tested without hardware: a simulated roof runs the unchanged core logic on the ESPHome `host` platform, and the tests drive it through the native API (open/close for every roof mode, stagger, stop, E-STOP, unsafe inputs, auto-close, wall button, persisted configuration, status after reboot, NC inputs). The simulation needs Linux, so on Windows run `.\scripts\check.ps1` (WSL): it compiles the firmware for the Ethernet and WiFi variants and runs the tests. It is started by hand only, the deploy scripts never run it. The same checks can be started manually on GitHub (Actions tab, workflow "CI", "Run workflow"); they never run automatically. See [tests/README.md](tests/README.md).
+The roof logic is tested without hardware: a simulated roof runs the unchanged core logic on the ESPHome `host` platform, and the tests drive it through the native API (open/close for every roof mode, stagger, stop, E-STOP, unsafe inputs, auto-close, wall button, persisted configuration, status after reboot, NC inputs). The simulation needs Linux, so on Windows run `.\scripts\check.ps1` (WSL): it compiles the firmware for the Ethernet and WiFi variants and every example, and runs the tests. It is started by hand only, the deploy scripts never run it. The same checks can be started manually on GitHub (Actions tab, workflow "CI", "Run workflow"); they never run automatically. See [tests/README.md](tests/README.md).
 
 ## Web Interface
 
-Available at `http://ha-roro-controller.local` — includes OTA firmware update. Log in with `web_username` / `web_password` from your `secrets.yaml`.
+Available at `http://<name>.local` (`http://ha-roro-controller.local` with the shipped `roro-config.yaml`); it shows the entities and the logs and has the firmware upload (see "OTA updates and ESPHome version"). Log in with `web_username` / `web_password` from your `secrets.yaml` (digest authentication).
+
+## License
+
+GPL-3.0, see [LICENSE](LICENSE).

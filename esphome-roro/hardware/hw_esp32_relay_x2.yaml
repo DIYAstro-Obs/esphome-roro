@@ -18,7 +18,7 @@ status_led:
 
 # =========================================================
 # NOTES:
-# - Relays: 2 (0 = GPIO16, 1 = GPIO17). Inputs: 4 (0..3, see the pins file).
+# - Relays: 2 (1 = GPIO16, 2 = GPIO17 in roro-config.yaml). Inputs: 4 (1..4, see the pins file).
 # - Which relay / input is used for what is set in esphome-roro/config/roro-config.yaml
 # - The inputs are NOT isolated: see the hardware notes in README.md before wiring limit switches or sensors.
 # =========================================================
