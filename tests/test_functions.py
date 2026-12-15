@@ -178,6 +178,20 @@ async def test_an_unsafe_input_arms_after_its_arming_delay(roro):
     assert 1.5 <= armed - t0 <= 3.2
 
 
+async def test_an_input_that_is_active_at_boot_arms_after_its_stored_arming_delay(roro):
+    """The arming delay is a stored setting: an input that is active while the controller boots (a wet rain
+    sensor) arms after the stored delay, not at once because the setting was not read yet."""
+    await apply_profile(roro, SINGLE)
+    await roro.number("Unsafe 1 Arm Delay", 4)
+
+    await roro.restart(RORO_SIM_IN_5=1)  # it rains while the controller boots
+
+    assert roro.value("binary_sensor", "Unsafe Input 1") is False  # still within the arming delay
+    await roro.wait_for("binary_sensor", "Unsafe Input 1", lambda v: v is True, 6, "armed")
+    armed = roro.when("binary_sensor", "Unsafe Input 1", True, after=roro.started_at)
+    assert 3.5 <= armed - roro.started_at <= 5.5
+
+
 async def test_a_short_signal_does_not_arm_the_input(roro):
     await apply_profile(roro, SINGLE)
     await roro.number("Unsafe 1 Arm Delay", 3)
