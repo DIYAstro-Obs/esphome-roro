@@ -199,9 +199,8 @@ interval:
 def hw_sim_yaml(driven: set, nc: list) -> str:
     return f"""{HW_SIM_HEADER}
 esphome:
-  platformio_options:
-    build_flags:
-      - -DRORO_MINUTE_MS={MINUTE_MS}
+  build_flags:
+    - -DRORO_MINUTE_MS={MINUTE_MS}
   on_boot:
     - priority: 800
       then:
