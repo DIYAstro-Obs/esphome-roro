@@ -4,9 +4,10 @@
 # includes it together with hw_kincony_kc868_a16_pins.yaml.
 #
 # Pins after the ESPHome device database (devices.esphome.io, KinCony KC868-A16). The 16 outputs Y01..Y16 are
-# MOSFET outputs (they switch the board's supply voltage, e.g. 12 V, at up to 0.5 A): they drive relay coils,
-# not motors directly. In roro-config.yaml the numbers are as printed: Y01..Y16 = relays 1..16,
-# X01..X16 = inputs 1..16.
+# MOSFET outputs (up to 0.5 A): they drive relay coils, not motors directly. An output that is on puts plus on its
+# Y terminal, the coil goes between Y and GND. Y01..Y08 and Y09..Y16 each need their own supply (e.g. +12 V) at the
+# ninth terminal of the block; the power input of the board does not feed them (KinCony schematic).
+# In roro-config.yaml the numbers are as printed: Y01..Y16 = relays 1..16, X01..X16 = inputs 1..16.
 # =========================================================
 
 # --- 1. NETWORK INTERFACE ---

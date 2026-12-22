@@ -12,6 +12,7 @@
 #          Y05 / Y06  half 2, drive 1 open / close     Y07 / Y08  half 2, drive 2 (aux) open / close
 #          Y09  main contactor of the motor supply (both halves; on only while the roof moves)
 #          Y10, Y11  auxiliary switches (flat light, dew heater)
+#          The coils go between Y and GND; both blocks (Y01..Y08, Y09..Y16) need +12 V at their supply terminal.
 # Inputs   X01 / X02  half 1, drive 1 limit switches open / close   X03 / X04  half 1, drive 2 (aux)
 #          X05 / X06  half 2, drive 1                                X07 / X08  half 2, drive 2 (aux)
 #          X09  E-STOP loop (wired normally closed)   X10  mount parked   X11  rain sensor
