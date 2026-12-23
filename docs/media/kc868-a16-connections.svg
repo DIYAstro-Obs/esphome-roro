@@ -2,6 +2,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1400" height="910" viewBox="0 0 1400 910">
   <title>kc868-a16-connections</title>
   <g id="Board">
+    <rect id="Background" x="0" y="0" width="1400" height="910" fill="#ffffff"/>
     <path id="Board_outline" data-name="Board outline" d="M144 214 L1256 214 C1263.732 214 1270 220.268 1270 228 L1270 686 C1270 693.732 1263.732 700 1256 700 L144 700 C136.268 700 130 693.732 130 686 L130 228 C130 220.268 136.268 214 144 214 Z" fill="#f7f9fa" stroke="#4a5560" stroke-width="2" stroke-miterlimit="10"/>
     <path id="ESP32_module" data-name="ESP32 module" d="M1114 330 L1252 330 C1254.209 330 1256 331.791 1256 334 L1256 436 C1256 438.209 1254.209 440 1252 440 L1114 440 C1111.791 440 1110 438.209 1110 436 L1110 334 C1110 331.791 1111.791 330 1114 330 Z" fill="#e9edf0" stroke="#5a6672" stroke-width="1.4" stroke-miterlimit="10"/>
     <path id="ESP32_shield" data-name="ESP32 shield" d="M1123 340 L1213 340 C1214.657 340 1216 341.343 1216 343 L1216 427 C1216 428.657 1214.657 430 1213 430 L1123 430 C1121.343 430 1120 428.657 1120 427 L1120 343 C1120 341.343 1121.343 340 1123 340 Z" fill="#ffffff" stroke="#5a6672" stroke-miterlimit="10"/>

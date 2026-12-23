@@ -427,6 +427,10 @@ The board is chosen with `hardware:` in `esphome-roro/config/roro-config.yaml`. 
 
 ### KinCony KC868-A16 (`kincony_kc868_a16`)
 
+![Connection overview of the KC868-A16: terminals, headers, buttons and LEDs](docs/media/kc868-a16-connections.svg)
+
+In the drawing, the digital inputs 1–16 are X01–X16 and the digital outputs 1–16 are Y01–Y16.
+
 - ESP32 with LAN8720 Ethernet (the ESP32 version, not the A16v3 with ESP32-S3)
 - 16x digital inputs X01–X16 via two PCF8574 (0x22, 0x21) (`1`–`16` in `roro-config.yaml`)
 - 16x **MOSFET outputs** Y01–Y16 via two PCF8574 (0x24, 0x25) (`1`–`16`), at up to 0.5 A: enough for relay coils, not for motors. They are no relay contacts: an output that is on puts **plus** on its Y terminal, so the coil goes between Y and GND (flyback diodes are on the board). Y01–Y08 and Y09–Y16 each have **their own supply terminal** (e.g. +12 V), which the schematic does not connect to the power input of the board: without it no output of the block switches. The example `kc868-a16_two-halves-four-drives.yaml` drives four linear actuators with two automotive changeover relays each, the limit switches in the coil circuits, and a main contactor of the motor supply as power relay.
