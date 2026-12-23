@@ -747,6 +747,41 @@ flowchart TD
 
 ---
 
+## 14. Reboot without Home Assistant
+
+`core/reboot_without_ha.yaml` sets `api: reboot_timeout: 0s` (the ESPHome default reboots after 15 minutes without an
+API client, also during a movement) and has its own check, every second (`network/wifi.yaml` switches off the same
+timer of the WiFi component):
+
+```mermaid
+flowchart TD
+    TICK(["every 1 s"])
+    CONN{"Reboot Without Home Assistant = 0\nor an API client connected?"}
+    MARK["ha_last_seen_ms = now"]
+    TIME{"now - ha_last_seen_ms\n>= the set time?"}
+    BUSY{"sequence_move, a motor relay\nor a power relay on?"}
+    LOCK{"estop_locked, drive_fault\nor unsafe_override?"}
+    WAIT(["nothing, check again in 1 s"])
+    REBOOT(["App.safe_reboot()"])
+
+    TICK --> CONN
+    CONN -->|yes| MARK
+    CONN -->|no| TIME
+    TIME -->|no| WAIT
+    TIME -->|yes| BUSY
+    BUSY -->|yes| WAIT
+    BUSY -->|no| LOCK
+    LOCK -->|yes| WAIT
+    LOCK -->|no| REBOOT
+```
+
+> A reboot that is due stays due: it follows within a second after the movement or the lock has ended, unless a client
+> connects before. The time also starts at the boot, so without Home Assistant the controller reboots again each time it
+> is over. A value that is set while nobody is connected (web interface) counts from that moment if it was 0 before.
+> In the simulation one minute is one second (build flag `RORO_MINUTE_MS`).
+
+---
+
 ## Configuration matrix: supported combinations
 
 `roof_mode` and `drive` are set in `roro-config.yaml`; the relay pair (toggle or pair) follows from the wiring.

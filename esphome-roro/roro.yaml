@@ -26,6 +26,10 @@ packages:
   cfg_travel_time_close_h1: !include
     file: core/slots/cfg_number.yaml
     vars: {id: cfg_travel_time_close_h1, name: "Travel Time Close${'' if roof_mode == 'single' else ' (Half 1)'}", icon: "mdi:arrow-down-bold", min: 5, max: 300, step: 1, unit: "s", initial: 60}
+  # no connection to Home Assistant (core/reboot_without_ha.yaml)
+  cfg_reboot_without_ha: !include
+    file: core/slots/cfg_number.yaml
+    vars: {id: cfg_reboot_without_ha, name: "Reboot Without Home Assistant", icon: "mdi:restart-alert", min: 0, max: 1440, step: 1, unit: "min", initial: 0}
   # second half
   cfg_travel_time_open_h2: !include
     file: core/slots/cfg_number${'' if roof_mode != 'single' else '_off'}.yaml
@@ -207,6 +211,9 @@ packages:
 
   # --- logic: sequences, cover entity, state ---------------------------------------------------
   logic: !include core/logic_observatory.yaml
+
+  # --- reboot when Home Assistant is not connected for a time (instead of the timer of ESPHome) -------
+  reboot_without_ha: !include core/reboot_without_ha.yaml
 
   # --- checks: wrong values in roro-config.yaml stop here with a message that names the problem ---
   checks: !include config/checks.yaml

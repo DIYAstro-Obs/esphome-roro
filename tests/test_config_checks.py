@@ -272,6 +272,7 @@ def test_the_esp32_relay_board_example_has_the_entities_of_the_first_throw(tmp_p
 
 OPERATING_VALUES = [
     "Warning Delay",
+    "Reboot Without Home Assistant",
     "Travel Time Open (Half 1)",
     "Travel Time Close (Half 1)",
     "Travel Time Open (Half 2)",
@@ -299,7 +300,14 @@ def test_an_installation_only_has_the_operating_values_it_needs(tmp_path):
     code, output = run_config(tmp_path, {}, base=example)
     assert code == 0, output[:1500]
     present = {name for name in OPERATING_VALUES_SINGLE if has_entity(output, name)}
-    assert present == {"Warning Delay", "Travel Time Open", "Travel Time Close", "Impulse Duration", "Limit Release Time"}
+    assert present == {
+        "Warning Delay",
+        "Reboot Without Home Assistant",
+        "Travel Time Open",
+        "Travel Time Close",
+        "Impulse Duration",
+        "Limit Release Time",
+    }
     assert not has_entity(output, "Reset E-STOP Lockout")  # no E-STOP input: nothing can lock the controller
 
 
@@ -311,6 +319,19 @@ def test_a_relay_drive_has_no_impulse_duration_and_a_single_roof_no_second_half_
     # the shipped configuration wires only the two motors and two limit switches
     assert has_entity(output, "Warning Delay")
     assert has_entity(output, "Travel Time Open")
+
+
+@pytest.mark.parametrize("network", ["ethernet", "wifi"])
+def test_the_reboot_timers_of_esphome_are_off(tmp_path, network):
+    """ESPHome reboots after 15 minutes without an API client or without WiFi by default, also while the roof moves;
+    the controller has its own check instead (core/reboot_without_ha.yaml)."""
+    code, output = run_config(tmp_path, {"network": network})
+    assert code == 0, output[:1500]
+    for component in ["api"] + (["wifi"] if network == "wifi" else []):
+        block = re.search(rf"^{component}:\n((?:[ ]+.*\n)+)", output, re.M)
+        assert block and re.search(r"^  reboot_timeout: 0s$", block.group(1), re.M), component
+    assert re.findall(r"^ *reboot_timeout: (?!0s$).*$", output, re.M) == []
+    assert re.search(r"^api:\n(?:[ ]+.*\n)*  encryption:", output, re.M)  # merged with the block of the entry file
 
 
 def test_the_override_buttons_only_exist_without_a_limit_switch_for_their_direction(tmp_path):

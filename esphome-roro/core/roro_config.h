@@ -60,12 +60,17 @@ inline uint32_t roro_ms(float seconds) {
   return (std::isnan(seconds) || seconds <= 0.0f) ? 0 : (uint32_t) (seconds * 1000.0f + 0.5f);
 }
 
-// Milliseconds of one minute of "Unsafe Override Duration". Only the simulation shortens it with a build flag, so
-// that a test does not wait minutes.
+// Milliseconds of one minute of the values in minutes ("Unsafe Override Duration", "Reboot Without Home Assistant").
+// Only the simulation shortens it with a build flag, so that a test does not wait minutes.
 #ifndef RORO_MINUTE_MS
 #define RORO_MINUTE_MS 60000
 #endif
 constexpr uint32_t roro_minute_ms = RORO_MINUTE_MS;
+
+// Minutes of a number entity in milliseconds (a value that is not set yet counts as 0).
+inline uint32_t roro_minutes_ms(float minutes) {
+  return (std::isnan(minutes) || minutes <= 0.0f) ? 0 : (uint32_t) (minutes + 0.5f) * roro_minute_ms;
+}
 
 // The duration of the unsafe inputs override (minutes of a number entity) in milliseconds, at least one minute.
 inline uint32_t roro_override_ms(float minutes) {

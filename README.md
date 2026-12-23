@@ -38,6 +38,7 @@ esphome-roro/
     boot.yaml                   # Device name, compile-time constants (build flags), boot actions
     slots/                      # One file per wired relay / input (motor, limit switch, E-STOP, unsafe input, ...) and per operating value (cfg_*.yaml)
     logic_observatory.yaml      # Roof control sequences, unsafe handling, watchdog and cover entity
+    reboot_without_ha.yaml      # Reboot when Home Assistant is not connected for a time (off by default)
     drive_relay.yaml            # Drive module: motor relays (drive: relay)
     drive_impulse.yaml          # Drive module: impulse / garage door drive (drive: impulse)
     roro_state.h, roro_config.h, roro_limits.h   # C++ helpers (roof state enum, constants, limit logic)
@@ -323,7 +324,7 @@ Set `Limit Release Time` above the time your drive needs to leave its limit swit
 
 Defaults apply to a freshly flashed device; every value you change is stored and survives a reboot.
 
-**A value only exists in Home Assistant when the installation needs it:** the travel times of half 1 and the warning delay are always there; the values of half 2 need `roof_mode` `dual_sync` or `dual_stagger`, the stagger delay `dual_stagger`, the impulse durations `drive: impulse`, the power relay delay a wired `relay_power_h1 / h2`, the limit release time a wired limit switch, the siren switch `relay_siren`, the two mount parked switches `input_mount_parked`, the three `Unsafe ...` selects and the unsafe inputs override at least one `input_unsafe_N`, and `Reset E-STOP Lockout` `input_estop`. The logic uses a fixed internal value (the default below) for a value that is not shown. With one roof half the entities of the half have no suffix (`Travel Time Open`, `Motor Open`, `Limit Open`, `Impulse Duration`); with two halves they are `... (Half 1)` and `... (Half 2)`.
+**A value only exists in Home Assistant when the installation needs it:** the travel times of half 1, the warning delay and the reboot without Home Assistant are always there; the values of half 2 need `roof_mode` `dual_sync` or `dual_stagger`, the stagger delay `dual_stagger`, the impulse durations `drive: impulse`, the power relay delay a wired `relay_power_h1 / h2`, the limit release time a wired limit switch, the siren switch `relay_siren`, the two mount parked switches `input_mount_parked`, the three `Unsafe ...` selects and the unsafe inputs override at least one `input_unsafe_N`, and `Reset E-STOP Lockout` `input_estop`. The logic uses a fixed internal value (the default below) for a value that is not shown. With one roof half the entities of the half have no suffix (`Travel Time Open`, `Motor Open`, `Limit Open`, `Impulse Duration`); with two halves they are `... (Half 1)` and `... (Half 2)`.
 
 | Setting | Range | Default | Description |
 |---------|-------|---------|-------------|
@@ -378,6 +379,23 @@ For a failed sensor (e.g. a rain sensor that reports rain in the sun), switch on
 | `Unsafe Override Remaining` | The minutes left (rounded up), 0 while the override is off. |
 
 When the override ends while an input is armed and the roof is open, `Unsafe While Open` decides at the next watchdog check. `Alarm Status` is not changed by the override: a SafetyMonitor rule on "`Alarm Status` is not `CLEAR`" would otherwise report unsafe for the whole time. To ignore the inputs for good, set the three selects to `allow`, `continue` and `nothing`. The entities only exist with at least one wired unsafe input.
+
+---
+
+### Without Home Assistant
+
+The roof logic runs on the controller. Without Home Assistant the wall buttons, the limit switches, the E-STOP and the unsafe inputs keep working.
+
+| Setting | Range | Default | Description |
+|---------|-------|---------|-------------|
+| `Reboot Without Home Assistant` | 0–1440 min | 0 | The controller reboots when Home Assistant was not connected for this time; 0 = never. A way out for a network connection that hangs. |
+
+ESPHome itself reboots a device after 15 minutes without a connection (Home Assistant or WiFi), whatever it is doing. These timers are switched off here, because they would stop a moving roof halfway. This setting only reboots while it does no harm and waits otherwise:
+
+- **not while the roof is busy:** a movement (also its warning time), a manual motor switch or a power relay is on
+- **not while a reboot would clear something that a person has to decide:** the E-STOP lock, the block of the automatic close after a drive fault, a running `Unsafe Inputs Override`
+
+A reboot is still not free: the arming delays and cooldowns of the unsafe inputs start again, the auxiliary switches take their start states, and without limit switches the position of the roof is unknown afterwards. While Home Assistant stays away, the controller reboots again each time the time is over. Any API connection counts, also an open log in the ESPHome dashboard.
 
 ---
 
