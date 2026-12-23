@@ -1,0 +1,49 @@
+# =========================================================
+# REBOOT WITHOUT HOME ASSISTANT
+#
+# ESPHome reboots a device by default when no API client was connected for 15 minutes, whatever it is doing. For a
+# roof controller that is wrong: it has to work without Home Assistant (wall buttons, limit switches, unsafe inputs),
+# and a reboot during a movement leaves the roof halfway. So the timer of ESPHome is off here (the one of the WiFi
+# component in network/wifi.yaml) and replaced by "Reboot Without Home Assistant" (minutes, 0 = never, the default;
+# bound in roro.yaml): a way out for a network connection that hangs, which only acts while a reboot does no harm.
+#
+# It counts while no API client is connected (Home Assistant; an open log of the ESPHome dashboard is one too: the
+# network works then). When the time is over the controller reboots, but not
+# - while the roof is busy: a sequence (also its warning time), a motor relay (manual switch) or a power relay is on
+# - while something is active that a reboot would clear without anybody deciding it: the E-STOP lock, the block of
+#   the automatic close after a drive fault (drive_fault), "Unsafe Inputs Override"
+# It then waits and reboots as soon as nothing of this is left.
+# =========================================================
+api:
+  reboot_timeout: 0s
+
+globals:
+  # millis() when an API client was connected last (0: not checked yet since the boot)
+  - id: ha_last_seen_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          const uint32_t now = millis();
+          const uint32_t limit = roro_minutes_ms(id(cfg_reboot_without_ha).state);
+          // switched off: the time starts when a value is set, not when the connection was lost
+          if (limit == 0 || api::global_api_server->is_connected() || id(ha_last_seen_ms) == 0) {
+            id(ha_last_seen_ms) = now;
+            return;
+          }
+          if (now - id(ha_last_seen_ms) < limit) return;
+
+          if (id(sequence_move).is_running() || id(roof_moving)) return;
+          if (id(motor_relay_open).state || id(motor_relay_close).state || id(motor_relay_open_aux).state ||
+              id(motor_relay_close_aux).state || id(motor_relay_open_2).state || id(motor_relay_close_2).state ||
+              id(motor_relay_open_aux_2).state || id(motor_relay_close_aux_2).state)
+            return;
+          if (id(logical_power_h1).state || id(logical_power_h2).state) return;  // a manual switch before its motor starts
+          if (id(estop_locked) || id(drive_fault) || id(unsafe_override).state) return;
+
+          ESP_LOGW("system", "Home Assistant not connected for %u min: rebooting", (unsigned) (limit / roro_minute_ms));
+          App.safe_reboot();

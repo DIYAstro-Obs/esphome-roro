@@ -51,6 +51,10 @@ class Roro:
         self.proc = await asyncio.create_subprocess_exec(
             self.program, env=env, stdout=self._log, stderr=asyncio.subprocess.STDOUT
         )
+        await self.connect()
+
+    async def connect(self):
+        """Connect like Home Assistant does: read the entities and subscribe to their states."""
         self.client = aioesphomeapi.APIClient("127.0.0.1", PORT, None)
         last = None
         for _ in range(100):
@@ -76,7 +80,8 @@ class Roro:
         self._unsub = self.client.subscribe_states(self._on_state)
         await asyncio.sleep(1.0)  # let the initial states arrive
 
-    async def stop(self):
+    async def disconnect(self):
+        """Home Assistant is gone, the program runs on (connect() brings it back)."""
         if self._unsub:
             self._unsub()
             self._unsub = None
@@ -86,6 +91,22 @@ class Roro:
             except Exception:
                 pass
             self.client = None
+
+    def running(self) -> bool:
+        """Whether the program still runs (a reboot of the controller ends it)."""
+        return self.proc is not None and self.proc.returncode is None
+
+    async def wait_reboot(self, timeout: float) -> float:
+        """Wait until the controller reboots by itself; returns the seconds it took."""
+        t0 = time.monotonic()
+        try:
+            await asyncio.wait_for(self.proc.wait(), timeout)
+        except asyncio.TimeoutError:
+            raise AssertionError(f"no reboot within {timeout}s\n--- program log ---\n{self.log_tail()}") from None
+        return time.monotonic() - t0
+
+    async def stop(self):
+        await self.disconnect()
         if self.proc and self.proc.returncode is None:
             self.proc.send_signal(signal.SIGTERM)
             try:

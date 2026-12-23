@@ -39,6 +39,7 @@ DEFAULTS = {
     ("number", "Impulse Duration (Half 1)"): 500,
     ("number", "Impulse Duration (Half 2)"): 500,
     ("number", "Power Relay Delay"): 1,
+    ("number", "Reboot Without Home Assistant"): 0,
     ("number", "Travel Time Open (Half 1)"): 60,
     ("number", "Travel Time Close (Half 1)"): 60,
     ("number", "Travel Time Open (Half 2)"): 60,
