@@ -44,6 +44,9 @@ inline const char *roro_state_text(int state) {
   }
 }
 
+// A movement in the log (dir: 1 open, -1 close).
+inline const char *roro_move_text(int dir) { return dir > 0 ? "Opening" : "Closing"; }
+
 // A sequence is active (checks, warning phase or travel).
 inline bool roro_state_is_sequence(int state) {
   return state == RS_PRECHECK || state == RS_WARNING || state == RS_OPENING || state == RS_CLOSING;

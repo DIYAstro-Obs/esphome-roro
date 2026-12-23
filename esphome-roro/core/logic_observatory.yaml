@@ -98,6 +98,14 @@ globals:
     type: bool
     initial_value: "false"
 
+  # Only for the log: millis() when the last movement started, and how long it took until its motors were stopped
+  - id: move_start_ms
+    type: uint32_t
+    initial_value: "0"
+  - id: move_ms
+    type: uint32_t
+    initial_value: "0"
+
   # millis() when the boot was complete (0 while it runs; millis() does not start at 0 on every platform)
   - id: boot_ms
     type: uint32_t
@@ -171,6 +179,12 @@ script:
       - switch.turn_off: logical_power_h2
       - switch.turn_off: logical_siren
       - lambda: |-
+          // the reason is the log line before (stop command, E-STOP, limit switch, unsafe input)
+          if (id(roof_moving)) {
+            ESP_LOGI("roof", "%s stopped after %.1f s", roro_move_text(id(seq_dir)), (millis() - id(move_start_ms)) / 1000.0f);
+          } else if (roro_state_is_sequence(id(roof_state))) {
+            ESP_LOGI("roof", "%s cancelled before the motors started", roro_move_text(id(seq_dir)));
+          }
           id(roof_moving) = false;
           if (id(roof_state) != RS_OPEN && id(roof_state) != RS_CLOSED) {
             id(set_roof_state).execute(RS_STOPPED);
@@ -211,8 +225,10 @@ script:
       auto_close: bool  # true when the auto-close watchdog starts the close (unsafe condition)
     then:
       - lambda: |-
-          if (id(sequence_move).is_running() && id(seq_dir) == dir)
+          if (id(sequence_move).is_running() && id(seq_dir) == dir) {
+            ESP_LOGI("roof", "%s already runs: request ignored", roro_move_text(dir));
             return;
+          }
           if (!auto_close) id(drive_fault) = false;  // a person starts it: the automatic close may try again later
           id(sequence_move).execute(dir, auto_close);
 
@@ -252,6 +268,7 @@ script:
           new_dir: !lambda 'return dir;'
       - script.wait: drive_prepare
       - lambda: |-
+          if (id(roof_moving)) id(move_ms) = millis() - id(move_start_ms);
           id(seq_reversing) = dir > 0 ? (id(motor_relay_close).state || id(motor_relay_close_aux).state ||
                                          id(motor_relay_close_2).state || id(motor_relay_close_aux_2).state)
                                       : (id(motor_relay_open).state || id(motor_relay_open_aux).state ||
@@ -278,20 +295,27 @@ script:
       # A refused request (E-STOP lock, limit conflict) sets its reason without clearing the alarm first; every other
       # request starts with a clear alarm (an automatic close with its reason)
       - lambda: |-
+          if (id(roof_moving)) {
+            ESP_LOGI("roof", "%s stopped after %.1f s: the roof reverses", roro_move_text(-dir), id(move_ms) / 1000.0f);
+          }
           id(roof_moving) = false;
           if (id(estop_locked)) {
+            ESP_LOGW("roof", "%s refused: the E-STOP lock is active", roro_move_text(dir));
             id(alarm_observatory).publish_state("E-STOP ACTIVE");
             id(sequence_move).stop();
             return;
           }
           // an open and a close switch of one half are on: a broken switch or wire, the position is unknown
           if (id(limit_conflict) != 0) {
+            ESP_LOGW("roof", "%s refused: open and close limit switch of half %d are on at the same time",
+                     roro_move_text(dir), id(limit_conflict));
             id(alarm_observatory).publish_state(roro_conflict_text(id(limit_conflict)));
             id(sequence_move).stop();
             return;
           }
           id(alarm_observatory).publish_state(auto_close ? "Auto-Close: Unsafe!" : "CLEAR");
           if (id(roof_state) == (dir > 0 ? RS_OPEN : RS_CLOSED)) {
+            ESP_LOGI("roof", "%s not needed: the roof is already %s", roro_move_text(dir), roro_state_text(id(roof_state)));
             id(sequence_move).stop();
             return;
           }
@@ -319,6 +343,7 @@ script:
               if (any_unsafe && id(unsafe_override).state) {
                 ESP_LOGW("safety", "Opening although an unsafe input is armed: the unsafe inputs override is on");
               } else if (any_unsafe) {
+                ESP_LOGW("roof", "%s refused: an unsafe input is armed", roro_move_text(dir));
                 id(alarm_observatory).publish_state("ERROR: Unsafe Condition!");
                 id(set_roof_state).execute(id(state_before_check));
                 id(sequence_move).stop();
@@ -329,6 +354,7 @@ script:
               ESP_LOGW("safety", "Auto-close although the mount is not parked");
               id(alarm_observatory).publish_state("Auto-Close: Unsafe! (mount NOT parked)");
             } else {
+              ESP_LOGW("roof", "%s refused: the mount is not parked", roro_move_text(dir));
               id(alarm_observatory).publish_state("ERROR: Mount Not Parked!");
               id(set_roof_state).execute(id(state_before_check));
               id(sequence_move).stop();
@@ -344,6 +370,7 @@ script:
           const bool opening = dir > 0;
           bool has_travel_h1 = ((opening ? id(cfg_travel_time_open_h1).state : id(cfg_travel_time_close_h1).state) > 0);
           if (!(opening ? roro_has_open_h1 : roro_has_close_h1) && !has_travel_h1) {
+            ESP_LOGW("roof", "%s refused: no limit switch and no travel time", roro_move_text(dir));
             id(alarm_observatory).publish_state("ERROR: No Limit + No Travel Time!");
             id(set_roof_state).execute(id(state_before_check));
             id(sequence_move).stop();
@@ -352,6 +379,7 @@ script:
           if (!roro_single) {
             bool has_travel_h2 = ((opening ? id(cfg_travel_time_open_h2).state : id(cfg_travel_time_close_h2).state) > 0);
             if (!(opening ? roro_has_open_h2 : roro_has_close_h2) && !has_travel_h2) {
+              ESP_LOGW("roof", "%s refused: no limit switch and no travel time (half 2)", roro_move_text(dir));
               id(alarm_observatory).publish_state("ERROR: No Limit H2 + No Travel Time!");
               id(set_roof_state).execute(id(state_before_check));
               id(sequence_move).stop();
@@ -388,7 +416,10 @@ script:
       # ====================================================
       # STEP 4: SET MOVING FLAG
       # ====================================================
-      - lambda: 'id(roof_moving) = true;'
+      - lambda: |-
+          id(roof_moving) = true;
+          id(move_start_ms) = millis();
+          ESP_LOGI("roof", "%s started%s", roro_move_text(dir), auto_close ? " (automatic close: unsafe condition)" : "");
 
       # ====================================================
       # STEP 5: START MOTORS
@@ -452,6 +483,7 @@ script:
       # Always runs — turning off an already-off motor is safe.
       # Power relay delayed off: motor must fully stop before cutting power.
       # ====================================================
+      - lambda: 'id(move_ms) = millis() - id(move_start_ms);'
       - script.execute: drive_finish
       - script.stop: release_check_h1
       - script.stop: release_check_h2
@@ -487,6 +519,9 @@ script:
                                   : roro_limit_close_h2(id(logical_limit_close_2).state, id(logical_limit_close_aux_2).state));
           }
           if (ok) {
+            ESP_LOGI("roof", "%s finished after %.1f s: %s", roro_move_text(dir), id(move_ms) / 1000.0f,
+                     (opening ? roro_no_open_limits : roro_no_close_limits) ? "travel time over (no limit switch)"
+                                                                            : "limit reached");
             id(set_roof_state).execute(opening ? RS_OPEN : RS_CLOSED);
             id(cover_observatory_roof).position = opening ? 1.0f : 0.0f;
             id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
@@ -495,6 +530,8 @@ script:
             // an automatic close that did not reach its limit (jammed, broken switch) is not tried again every 5 s
             // until a person starts a movement, like a limit switch that did not release
             if (auto_close) id(drive_fault) = true;
+            ESP_LOGW("roof", "%s stopped after %.1f s: limit not reached within the travel time", roro_move_text(dir),
+                     id(move_ms) / 1000.0f);
             id(alarm_observatory).publish_state("ERROR: Limit Not Reached!");
             id(set_roof_state).execute(RS_STOPPED);
             id(cover_observatory_roof).current_operation = COVER_OPERATION_IDLE;
@@ -827,16 +864,19 @@ cover:
 
 
     open_action:
+      - lambda: 'ESP_LOGI("input", "Cover command: open");'
       - script.execute:
           id: request_move
           dir: 1
           auto_close: false
 
     close_action:
+      - lambda: 'ESP_LOGI("input", "Cover command: close");'
       - script.execute:
           id: request_move
           dir: -1
           auto_close: false
 
     stop_action:
+      - lambda: 'ESP_LOGI("input", "Cover command: stop");'
       - script.execute: stop_all_motors

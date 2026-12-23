@@ -122,6 +122,17 @@ class Roro:
             return ""
         return "\n".join(re.sub(r"\x1b\[[0-9;]*m", "", line) for line in text.splitlines()[-lines:])
 
+    def log_mark(self) -> int:
+        """The current end of the program's log, for logic_log()."""
+        return (self.workdir / "program.log").stat().st_size
+
+    def logic_log(self, mark: int = 0) -> list:
+        """The log lines of the roof logic after `mark` as "<level letter> <text>"."""
+        text = (self.workdir / "program.log").read_bytes()[mark:].decode(errors="replace")
+        text = re.sub(r"\x1b\[[0-9;]*m", "", text)
+        found = re.findall(r"\]\[([EWIDC])\]\[(?:roof|input|safety|watchdog)(?::\d+)?\]: (.*)", text)
+        return [f"{level} {message.strip()}" for level, message in found]
+
     # ---- state ---------------------------------------------------------------------------
     def _on_state(self, state):
         domain = _domain(type(state).__name__, "State")

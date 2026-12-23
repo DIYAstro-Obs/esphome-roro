@@ -14,7 +14,7 @@
 
 # --- device ---
 name: ha-roro-controller
-log_level: DEBUG              # DEBUG | INFO | WARN (WARN for production)
+log_level: DEBUG              # DEBUG | INFO (every movement and its reason) | WARN (only problems)
 hardware: kincony_kc868_a8    # board: esphome-roro/hardware/hw_<hardware>.yaml (+ hw_<hardware>_pins.yaml)
 network: ethernet             # ethernet | wifi (wifi needs wifi_ssid / wifi_password in secrets.yaml)
 ina219: false                 # INA219 current sensor on the I2C bus: true | false

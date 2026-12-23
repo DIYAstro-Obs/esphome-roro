@@ -53,6 +53,7 @@ The simulation uses port 6053, run only one pytest process at a time. The first 
 | `test_impulse_modes.py` | Impulse drives (pulse length, power relay order, toggle vs. pair, jam, reversing, stop) |
 | `test_aux_drives.py` | Two drives per half (aux relays): both run together, Stop stops both, each has its own manual switch and interlock and stops at its own limit switch |
 | `test_limit_monitoring.py` | Limit switch monitoring: a switch of the start position that does not release (and an automatic close that does not reach its limit: no retry), an open and a close switch at once, a change while the roof stands still (roof model: `Sim Close Limit Stuck H1`, `Sim Push H1`) |
+| `test_movement_log.py` | The log lines of a movement: start, end and reason (limit, travel time, stop, E-STOP, reversal, automatic close, refused command) |
 | `test_lite.py` | The first-throw installation (layout `lite`: one half, relay drive, primary limit switches, unsafe inputs 1 and 2); part of the quick run |
 | `test_regressions.py` | Regression tests for the bugs found in the review and later (status after aborts and reboots, NC inputs, `Alarm Status` after a reboot) |
 | `test_config_checks.py` | Wrong configurations fail with a message that names the problem; right ones produce exactly the wired entities (`esphome config` only, nothing is compiled) |

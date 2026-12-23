@@ -40,6 +40,7 @@ switch:
     lambda: 'return id(${id}).state;'
     restore_mode: DISABLED  # the state is the relay (off after boot)
     turn_on_action:
+      - lambda: 'ESP_LOGI("roof", "${name}: switched on by hand");'
       - script.stop: manual_power_off
       - if:
           condition:
@@ -77,3 +78,4 @@ switch:
     turn_off_action:
       - switch.turn_off: ${id}
       - script.execute: manual_power_off
+      - lambda: 'ESP_LOGI("roof", "${name}: switched off by hand");'

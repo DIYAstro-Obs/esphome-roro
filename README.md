@@ -214,7 +214,7 @@ The file is one flat list of keys; every key has to be present (the shipped file
 | Key | Values | Description |
 |-----|--------|-------------|
 | `name` | text | Device name (`<name>.local`, name in ESPHome and Home Assistant) |
-| `log_level` | `DEBUG` `INFO` `WARN` | Log level (`WARN` for production) |
+| `log_level` | `DEBUG` `INFO` `WARN` | Log level: `INFO` logs every movement with its reason, `WARN` only problems |
 | `hardware` | `kincony_kc868_a8` `kincony_kc868_a16` `esp32_relay_x2` | Board: `esphome-roro/hardware/hw_<hardware>.yaml` and `..._pins.yaml` (see "Hardware") |
 | `network` | `ethernet` `wifi` | Network (see "Network"); `esp32_relay_x2` has no Ethernet |
 | `ina219` | `true` `false` | INA219 current sensor on the I2C bus |

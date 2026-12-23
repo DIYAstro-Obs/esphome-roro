@@ -96,6 +96,32 @@ Only the script `set_roof_state` sets the text sensor "Observatory Status", from
 | `RS_PRECHECK` `RS_WARNING` `RS_OPENING` `RS_CLOSING` | `Pre-Check...` `Warning...` `Opening...` `Closing...` | a sequence is running (`roro_state_is_sequence()`) |
 | `RS_STOPPED` | `STOPPED` | transient after a stop or error, becomes INTERMEDIATE or OPEN/CLOSED |
 
+### Movements in the log
+
+With `log_level: INFO` (or `DEBUG`) every movement is in the log: who asked for it, its start, and its end with the
+reason and the time it ran.
+
+```text
+[I][input]: Cover command: open
+[I][roof]: Opening started
+[I][roof]: Opening finished after 29.2 s: limit reached
+```
+
+| Line | Written by |
+|---|---|
+| `Cover command: open` / `close` / `stop`, `Wall button OPEN pressed` | the caller (Home Assistant, ASCOM Alpaca and the web interface use the cover) |
+| `Opening started`, `Closing started (automatic close: unsafe condition)` | STEP 4 of `sequence_move`, after the checks and the warning time |
+| `Opening finished after 29.2 s: limit reached` or `: travel time over (no limit switch)` | STEP 8 |
+| `Opening stopped after 35.0 s: limit not reached within the travel time` (warning) | STEP 8 |
+| `Opening stopped after 3.1 s: the roof reverses` | PRE-STEP of the new direction |
+| `Opening stopped after 3.1 s`, `Opening cancelled before the motors started` | `stop_all_motors`; the line before it is the reason (stop command, E-STOP, limit switch, unsafe input) |
+| `Opening refused: ...` (warning), `Opening not needed: the roof is already OPEN`, `Opening already runs: request ignored` | a command that starts no movement |
+| `Motor Open: switched on by hand` / `switched off by hand` / `limit reached, switched off` | the manual motor switches |
+
+The time counts from STEP 4 until the motors are switched off, so it includes the power relay delay and the stagger
+delay of the start. The line about the end of a movement is written after its motors are off. The log only reports,
+no decision depends on it.
+
 ---
 
 ## 2. Sequence: open the roof (`sequence_move`, `dir = 1`)
