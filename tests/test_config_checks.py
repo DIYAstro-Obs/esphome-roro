@@ -334,6 +334,21 @@ def test_the_reboot_timers_of_esphome_are_off(tmp_path, network):
     assert re.search(r"^api:\n(?:[ ]+.*\n)*  encryption:", output, re.M)  # merged with the block of the entry file
 
 
+def test_a_sensor_without_an_update_interval_is_updated_by_something(tmp_path):
+    """`update_interval: never` alone leaves a sensor without a value for good ("unknown" in Home Assistant):
+    an action or a lambda has to update or publish it."""
+    code, output = run_config(tmp_path, {"input_unsafe_1": 3})
+    assert code == 0, output[:1500]
+    items = re.split(r"^  - (?=platform: )", output, flags=re.M)
+    never = [item for item in items if re.search(r"^    update_interval: (never|4294967295ms)$", item, re.M)]
+    ids = {re.search(r"^    id: (\w+)$", item, re.M).group(1) for item in never}
+    assert {"sensor_reset_reason", "unsafe_override_remaining"} <= ids
+    for sensor in ids:
+        updated = re.search(rf"component\.update:\s+id: {sensor}\b", output)
+        published = re.search(rf"id\({sensor}\)\.publish_state\(", output)
+        assert updated or published, f"nothing gives {sensor} a value"
+
+
 def test_the_override_buttons_only_exist_without_a_limit_switch_for_their_direction(tmp_path):
     """With a limit switch the status follows it; a mark would only be replaced by INTERMEDIATE at once."""
     code, output = run_config(tmp_path, {})

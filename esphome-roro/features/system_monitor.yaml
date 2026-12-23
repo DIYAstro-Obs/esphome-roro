@@ -8,6 +8,13 @@
 # which ha-roro-controller.yaml includes with `network: wifi`.
 # =========================================================
 
+esphome:
+  on_boot:
+    - priority: -100
+      then:
+        # The reason of the last reset does not change while the controller runs: it is read once, here.
+        - component.update: sensor_reset_reason
+
 sensor:
   # Free heap RAM in bytes
   - platform: template
@@ -59,4 +66,4 @@ text_sensor:
         case ESP_RST_SDIO:      return {"SDIO"};
         default:                return {"Unknown"};
       }
-    update_interval: never
+    update_interval: never  # updated by on_boot (see above)
